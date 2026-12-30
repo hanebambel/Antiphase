@@ -1,0 +1,19 @@
+* Low-pass filter self-oscillating: cutoff 248 Hz, resonance current 240 uA, no input, a 10 mV kick.
+.param fc = 248
+.param ir = 240u
+.include vcf_core.inc
+V1 src 0 0
+.ic v(c1)=10m
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9
+.control
+tran 5u 0.6 0 2u uic
+meas tran vmax max v(v4) from=0.5 to=0.6
+meas tran vmin min v(v4) from=0.5 to=0.6
+meas tran t1 when v(v4)=0 rise=100
+meas tran t2 when v(v4)=0 rise=120
+let pp = vmax - vmin
+let hz = 20/(t2 - t1)
+echo "pp hz" > ref/vcf_selfosc.txt
+echo "$&pp $&hz" >> ref/vcf_selfosc.txt
+.endc
+.end

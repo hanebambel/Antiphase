@@ -1,0 +1,35 @@
+* The overload loop cut open at the patch cable: a small signal into the EXTERNAL INPUT jack, read at the LOW
+* output jack. Cutoff dial at 2 kHz, EMPHASIS 0, MAIN OUTPUT VOLUME full, loudness contour held (overload_core.inc).
+*   ref/overload_loop.txt  per line: the EXTERNAL INPUT VOLUME's position, then gain (dB) and phase (degrees)
+*                          once round at 50 Hz, 200 Hz and 800 Hz
+* In phase below the cutoff, and more than once round from 0.85 of the knob (at 148 Hz, where the loop turns the
+* signal exactly once round): from there the instrument sings by itself (overload_closed.cir).
+.param dial = 2000
+.param emphasis = 0
+.param loopac = 0
+.param vol = 1
+.param extvol = 1
+.param contour = 5
+.include overload_core.inc
+Vsrc src 0 0
+Vjack jack 0 dc 0 ac 1
+.control
+set units = degrees
+echo "volume db50 deg50 db200 deg200 db800 deg800" > ref/overload_loop.txt
+foreach x 0.3 0.5 0.7 0.8 0.9 1
+  alterparam extvol = $x
+  reset
+  ac lin 1 50 50
+  let g1 = vdb(lo)
+  let p1 = vp(lo)
+  ac lin 1 200 200
+  let g2 = vdb(lo)
+  let p2 = vp(lo)
+  ac lin 1 800 800
+  let g3 = vdb(lo)
+  let p3 = vp(lo)
+  echo "$x $&ac1.g1 $&ac1.p1 $&ac2.g2 $&ac2.p2 $&g3 $&p3" >> ref/overload_loop.txt
+  destroy all
+end
+.endc
+.end

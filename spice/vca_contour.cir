@@ -1,0 +1,35 @@
+* The instrument's amplifier (overload_core.inc, its first stage) with the loudness contour moving.
+*   ref/vca_contour.txt   per line: contour volts, the tail currents of the three stages (Q18, Q21, Q1), volts at
+*                         the output node at rest
+*   ref/vca_curve_*.txt   the curve of overload_stages.cir (amps in Q17's collector against volts at the input) at
+*                         contours of 0.9, 1.5, 2.5 and 3.5 V
+.param dial = 1000
+.param emphasis = 0
+.param loopac = 0
+.param vol = 1
+.param extvol = 0
+.param contour = 5
+.include overload_core.inc
+Vsrc src 0 0
+Vsig sig 0 0
+Gforce vcab vca sig 0 {1 / 820}
+Vjack jack 0 0
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+save all @q18[ic] @q21[ic] @q1[ic]
+set wr_singlescale
+set wr_vecnames
+dc Vcontour -0.3 5.5 0.1
+let tail1 = @q18[ic]
+let tail2 = @q21[ic]
+let tail3 = -@q1[ic]
+let rest = v(q17c)
+wrdata ref/vca_contour.txt tail1 tail2 tail3 rest
+foreach c 0.9 1.5 2.5 3.5
+  alter Vcontour = $c
+  dc Vsig -0.06 0.06 0.001
+  let amps = v(q17c) / 680
+  wrdata ref/vca_curve_{$c}.txt amps
+end
+.endc
+.end

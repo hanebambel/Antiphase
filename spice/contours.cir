@@ -1,0 +1,138 @@
+* Both contour generators and the keyboard trigger: service manual Fig 9-7 (Board 2, serial numbers from 10175), Circuit
+* No. 8. Its designators, with the two misprinted ones put right (R27 is 16.9k; the sustain dividers' lower resistors are
+* R12 and R47). Every transistor and diode is a GENERIC model, not one fitted to a data sheet: the voltages are good to
+* about 0.3 V, the times hardly depend on them.
+* Attack and decay pots at 10k, sustain pots in the middle. Keys down from 20 to 70 and from 100 to 500 ms.
+*   ref/contours_off.txt, ref/contours_on.txt   the DECAY switch; per line: seconds, volts on the two timing capacitors,
+*                                               at the two outputs, and of the trigger that starts them
+.model n3392 npn(is=1e-14 bf=220 vaf=80 ikf=0.1 cje=8p cjc=5p tf=0.4n rb=50 rc=1 br=4)
+.model pn93 pnp(is=3e-14 bf=160 vaf=60 ikf=0.3 cje=10p cjc=7p tf=0.5n rb=10 rc=0.5 br=4)
+.model tis97 npn(is=1.5e-13 bf=340 vaf=50 ikf=0.1 cje=12p cjc=3p br=4)
+.model ge d(is=2.6u n=1.6 rs=6.5 cjo=0.8p bv=75)
+.model si d(is=14.11n n=1.984 rs=0.034 cjo=26p bv=400 tt=5u)
+.model j4303 njf(vto=-3 beta=0.78m lambda=0.02 is=1e-14 cgs=4p cgd=2p)
+
+vp10 p10 0 10
+vm10 m10 0 -10
+vp15 p15 0 15
+r63 p15 q26c 15
+r62 p10 q26b 330
+q26 q26c q26b x n3392
+* keyboard trigger bus
+vkey kk 0 pwl(0 -1 0.02 -1 0.020001 1 0.07 1 0.070001 -1 0.1 -1 0.100001 1 0.5 1 0.500001 -1)
+.model sw sw(vt=0 vh=0.1 ron=1 roff=1e12)
+skey p10 trig kk 0 sw
+r65 trig n13 5.1k
+r34 n13 m10 100k
+c13 n13 m10 0.01u
+dcr10 trig n60 ge
+r60 n60 n7 100k
+c7 n7 0 0.1u
+r55 n7 b20 47k
+q20 strig b20 0 n3392
+r37 x strig 10k
+r19 strig b12 10k
+q12 vt b12 0 n3392
+r23 vtr vt 3.3k
+r32 x vtr 10k
+* filter contour
+r26 vtr a1 10k
+c1 a1 b1 0.01u
+q1 c1n b1 0 n3392
+r3 b1 c4n 10k
+r4 x c4n 10k
+q4 c4n b4 0 n3392
+r14 c1n b4 33k
+r6 x b5 560
+r5 b5 c1n 3.3k
+q5 c5n b5 x pn93
+r35 strig d1 10k
+dcr1 d1 b4 ge
+r7 c5n p14 100
+rat p14 capf 10000.0
+c5 capf 0 1e-05
+rdt p13 capf 10000.0
+q6 x c1n e6 n3392
+r8 e6 m10 10k
+r9 e6 b7 4.7k
+q7 p13 b7 sf n3392
+r10 x sf 27k
+dcr2 sf vt si
+q8 c8n b8 sf pn93
+r11 c8n 0 100
+vsus w18 0 5.0
+rw18 w18 p12 1250.001
+r13 p12 b8 4.7k
+r12 b8 0 3k
+r17 b8 m10 150k
+dcr7 capf dump si
+r48 capf b22 10k
+q22 b21 b22 fout n3392
+q21 fout b21 e21 pn93
+r50 x e21 560
+r33 fout n29 5.6k
+r29 n29 m10 16.9k
+dcr3 n29 b4 ge
+r17p fout 0 5k
+* loudness contour
+r28 vtr a4 10k
+c4 a4 b25 0.01u
+q25 c25 b25 0 n3392
+r38 b25 c15 10k
+r39 x c15 10k
+q15 c15 b15 0 n3392
+r56 c25 b15 33k
+r41 x b16 560
+r40 b16 c25 3.3k
+q16 c16 b16 x pn93
+r36 strig d8 10k
+dcr8 d8 b15 ge
+r42 c16 p18 100
+rat2 p18 capl 10000.0
+c2 capl 0 1e-05
+rdt2 p17 capl 10000.0
+q17 x c25 e17 n3392
+r43 e17 m10 10k
+r44 e17 b18 4.7k
+q18 p17 b18 sl n3392
+r45 x sl 27k
+dcr9 sl vt si
+q19 c19 b19 sl pn93
+r46 c19 0 100
+vsus2 w19 0 5.0
+rw19 w19 p16 1250.001
+r57 p16 b19 4.7k
+r47 b19 0 4.7k
+dcr4 capl dump si
+rdump dump vt 1500
+r16 capl b3 10k
+q3 c3n b3 b2 n3392
+q2 c3n b2 lout n3392
+r15 x c3n 560
+r24 lout n27 6.8k
+r27 n27 m10 16.9k
+dcr6 n27 b15 ge
+* VCA first-stage current source Q18 on board 4
+r59 lout b18v 68k
+q18v c18v b18v e18v tis97
+r37v e18v 0 6.8k
+r43v e18v m10 270k
+r35v e1 c18v 1k
+ve1 e1 0 4.1
+* Q20 is driven to -10 V between keys: its base-emitter junction breaks down
+dbe 0 b20 dz
+.model dz d(bv=6 ibv=1u is=1e-15)
+.options reltol=1e-4 abstol=1e-11 method=gear
+.control
+set wr_singlescale
+set wr_vecnames
+option numdgt=6
+tran 1m 0.8 0 0.1m
+linearize v(capf) v(capl) v(fout) v(lout) v(vt)
+wrdata ref/contours_off.txt v(capf) v(capl) v(fout) v(lout) v(vt)
+alter rdump = 1e12
+tran 1m 0.8 0 0.1m
+linearize v(capf) v(capl) v(fout) v(lout) v(vt)
+wrdata ref/contours_on.txt v(capf) v(capl) v(fout) v(lout) v(vt)
+.endc
+.end

@@ -1,0 +1,57 @@
+* The pedal driven (od2_core.inc), into 1 M: volts at OUTPUT for the first 0.1 s from rest, so that the start
+* of a note is in it: the capacitors in the three feedback paths take tens of milliseconds to find their level
+* under a signal the stage limits unevenly. Input: one sine, or two a major third apart.
+*   ref/od2_soft.txt        TURBO off, DRIVE at half, 220 Hz of 0.1 V
+*   ref/od2_soft_hot.txt    TURBO off, DRIVE full, 220 Hz of 0.5 V: far into the diodes
+*   ref/od2_soft_clean.txt  TURBO off, DRIVE at zero, 110 Hz of 1 V: the diodes are shorted, nothing limits
+*   ref/od2_soft_chord.txt  TURBO off, DRIVE at 0.8, TONE at 0.2, LEVEL at 0.6, 220 Hz and 277 Hz of 0.15 V each
+*   ref/od2_hard.txt        TURBO on, DRIVE at half, 220 Hz of 0.1 V
+*   ref/od2_hard_hot.txt    TURBO on, DRIVE full, 220 Hz of 0.5 V: both stages from the supply to ground
+*   ref/od2_hard_edge.txt   TURBO on, DRIVE full, 1 kHz of 1.096 mV: the factory's row, where limiting begins
+*   ref/od2_hard_chord.txt  TURBO on, DRIVE at 0.8, TONE at 0.8, LEVEL at 0.6, 220 Hz and 277 Hz of 0.15 V each
+*   ref/od2_soft_square.txt TURBO off, DRIVE at zero, 110 Hz of 0.1 V, a square with edges of some 7 us
+*   ref/od2_hard_square.txt TURBO on, the same
+.param drive = 0.5
+.param tone = 0.5
+.param level = 1
+.param turbo = 0
+.param rload = 1Meg
+.param a1 = 0.1
+.param f1 = 220
+.param a2 = 0
+.param f2 = 277
+* 0: a sine. Else a square: the hyperbolic tangent of this many times the sine.
+.param steep = 0
+.include od2_core.inc
+Bin in 0 V = {a1} * ({steep} > 0 ? tanh({steep} * sin(6.283185307179586 * {f1} * time)) : sin(6.283185307179586 * {f1} * time)) + {a2} * sin(6.283185307179586 * {f2} * time)
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+set wr_singlescale
+set wr_vecnames
+foreach case soft:0:0.5:0.5:1:0.1:220:0:0 soft_hot:0:1:0.5:1:0.5:220:0:0 soft_clean:0:0:0.5:1:1:110:0:0 soft_chord:0:0.8:0.2:0.6:0.15:220:0.15:0 hard:1:0.5:0.5:1:0.1:220:0:0 hard_hot:1:1:0.5:1:0.5:220:0:0 hard_edge:1:1:0.5:1:1.09602m:1000:0:0 hard_chord:1:0.8:0.8:0.6:0.15:220:0.15:0 soft_square:0:0:0.5:1:0.1:110:0:400 hard_square:1:0:0.5:1:0.1:110:0:400
+  set name = `echo $case | cut -d: -f1`
+  set t = `echo $case | cut -d: -f2`
+  set d = `echo $case | cut -d: -f3`
+  set o = `echo $case | cut -d: -f4`
+  set l = `echo $case | cut -d: -f5`
+  set a = `echo $case | cut -d: -f6`
+  set f = `echo $case | cut -d: -f7`
+  set b = `echo $case | cut -d: -f8`
+  set s = `echo $case | cut -d: -f9`
+  alterparam turbo = $t
+  alterparam drive = $d
+  alterparam tone = $o
+  alterparam level = $l
+  alterparam a1 = $a
+  alterparam f1 = $f
+  alterparam a2 = $b
+  alterparam steep = $s
+  reset
+  tran 20.833333333333u 0.1 0 2u
+  linearize v(out)
+  let volts = v(out)
+  wrdata ref/od2_{$name}.txt volts
+  destroy all
+end
+.endc
+.end

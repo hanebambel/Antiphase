@@ -1,0 +1,43 @@
+* Ladder low-pass, the output amplifier alone: current drawn from the collector load, and the two base currents,
+* against the voltage between its inputs. One copy sits at rest behind its own base resistors and supply
+* filter; the other is swept around that rest point on the load the signal sees (R3 + R7 to the filtered supply).
+.options temp=25 tnom=25
+.model tis97 npn (is=1.5e-13 bf=1200 ise=3.92e-14 ne=1.31 vaf=52 cje=10p cjc=3p tf=0.8n)
+.subckt amp b8 b6 out vp vn
+Q8  out b8 q7b tis97
+R24 q7b vn 220k
+Q7  out q7b ee tis97
+Q6  vp b6 q5b tis97
+R20 q5b vn 100k
+Q5  vp q5b ee tis97
+R26 ee vn 1k
+.ends
+Vp  vp 0 10
+Vn  vn 0 -10
+* at rest
+R31 r8 0 47k
+R38 r6 0 47k
+X0  r8 r6 ro vp vn amp
+R3r ro rd 1180
+R6r rd vp 47
+* swept
+Vw  w 0 0
+E8  s8 0 vol='v(r8) - 0.5*v(w)'
+E6  s6 0 vol='v(r6) + 0.5*v(w)'
+V8  s8 b8 0
+V6  s6 b6 0
+X1  b8 b6 so vp vn amp
+Vl  sl so 0
+R3s sd sl 1180
+Ed  sd 0 rd 0 1
+.control
+set wr_singlescale
+set wr_vecnames
+dc Vw -0.35 0.35 0.005
+let w = v(w)
+let amps = i(vl)
+let ib8 = i(v8)
+let ib6 = i(v6)
+wrdata ref/ladder_amp.txt w amps ib8 ib6
+.endc
+.end

@@ -1,0 +1,46 @@
+* The amplifier's two balance trims, as the factory sets them (service manual 5.24.1 and 5.25): a 1 kHz square
+* wave of "zero dB" on the EXTERNAL LOUDNESS jack, taken here as 0.775 V either way; with no key held (first
+* stage off) the second trimmer is turned for the least of it at the output, then with a key held and SUSTAIN
+* LEVEL at 10 the first trimmer. Run here as operating points at the square's two levels.
+*   ref/overload_trim.txt  per line: contour volts, first trimmer, second trimmer, volts at the output node with
+*                          the square high, and with it low. The middle line of each three is the setting
+*                          overload_core.inc carries; either side of it the difference changes sign.
+.param dial = 1000
+.param emphasis = 0
+.param loopac = 0
+.param vol = 1
+.param extvol = 1
+.param contour = 0
+.include overload_core.inc
+Vsrc src 0 0
+Vjack jack 0 0
+.control
+echo "contour bal1 bal2 high low" > ref/overload_trim.txt
+foreach b 0.67492 0.72492 0.77492
+  alterparam contour = 0
+  alterparam bal1 = 0.5
+  alterparam bal2 = $b
+  alterparam loudness = 0.775
+  reset
+  op
+  alterparam loudness = -0.775
+  reset
+  op
+  echo "0 0.5 $b $&op1.v(q17c) $&op2.v(q17c)" >> ref/overload_trim.txt
+  destroy all
+end
+foreach b 0.50876 0.55876 0.60876
+  alterparam contour = 5
+  alterparam bal1 = $b
+  alterparam bal2 = 0.72492
+  alterparam loudness = 0.775
+  reset
+  op
+  alterparam loudness = -0.775
+  reset
+  op
+  echo "5 $b 0.72492 $&op1.v(q17c) $&op2.v(q17c)" >> ref/overload_trim.txt
+  destroy all
+end
+.endc
+.end

@@ -1,0 +1,29 @@
+* The third low-pass driven with two tones, one below and one above its corner of 1 kHz. Amperes into its first stage, as the
+* mixer gives them; the instrument's own oscillators reach some 40 uA together. Volts behind the output amplifier.
+*   driven: 20 uA and 15 uA, the resonance amplifier at 350 uS: everything inside its straight range but that amplifier
+*   over:   corner at 4 kHz, 110 Hz at 90 uA and 3.1 kHz at 30 uA: past what the stages can take on one side
+.param fc = 1000
+.param gm = 350u
+.param a1 = 20u
+.param a2 = 15u
+.param f1 = 220
+.include current_core.inc
+V1 a   0 SIN(0 {a1} {f1})
+V2 sig a SIN(0 {a2} 3100)
+.options reltol=1e-6 abstol=1e-14 vntol=1e-9
+.control
+set wr_singlescale
+set wr_vecnames
+tran 2.6041666666667u 20m 0 0.4u
+linearize v(out)
+wrdata ref/current_driven.txt v(out)
+alterparam fc = 4000
+alterparam a1 = 90u
+alterparam a2 = 30u
+alterparam f1 = 110
+reset
+tran 2.6041666666667u 20m 0 0.2u
+linearize v(out)
+wrdata ref/current_over.txt v(out)
+.endc
+.end

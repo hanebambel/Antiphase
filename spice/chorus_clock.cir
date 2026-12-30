@@ -1,0 +1,64 @@
+* Chorus clock oscillator (jack board, p.15: Tr19..Tr23 around IC9; the second line's is identical).
+* A constant current (Tr19) charges C53 from the negative rail. When the capacitor passes the LFO voltage
+* (Tr21, D9), Tr20 pulls the MN3101's oscillator input high, and the MN3101 discharges the capacitor through
+* Tr22. One ramp is one oscillator period; the MN3101 halves that for the delay chip's two-phase clock, so
+* the delay is 256 ramp periods. Because the threshold is the LFO voltage, the delay is linear in it.
+*
+* Printed: every resistor and capacitor value. Assumed: the transistor and diode models (typical small-signal
+* figures: junction capacitance, storage time), the MN3101's two inverters (ideal, 100 ns each), 5 mA drawn
+* from the rail by the two chips, the LFO's swing (+-9.48 V, from a 13.5 V op-amp limit).
+* Varying those assumptions moves the delays by up to 0.3 ms; the swing between the ends by about 6 %.
+.model npn1 NPN (IS=2e-14 BF=200 VAF=100 CJE=6p CJC=3p TF=0.5n TR=50n RB=50 RC=1)
+.model pnp1 PNP (IS=3e-14 BF=280 VAF=50 CJE=8p CJC=6p TF=0.8n TR=60n RB=50 RC=1)
+.model dsw D (IS=4n RS=1 CJO=2p TT=4n N=1.9)
+Vcc  vcc  0    15
+Vee  vee  0    -15
+R99  rail vee  100
+C46  0    rail 100u
+Iload 0   rail 5m
+* current source
+R123 vcc  nb19 1.8k
+R125 nb19 0    10k
+R124 vcc  e19  8.2k
+Q19  b    nb19 e19 pnp1
+* timing capacitor
+R132 b    c    6.8k
+C53  c    rail 150p
+* comparator against the LFO voltage
+D9   b    b21  dsw
+R129 b21  l    33k
+Q21  a    b21  l   npn1
+R128 l    lfo  1k
+Vlfo lfo  0    0
+R127 vcc  a    2.2k
+Q20  c20  a    vcc pnp1
+R126 c20  x    2.2k
+R135 x    rail 1.8k
+Cx   x    rail 5p
+* MN3101 pins 7 (in), 6 (open), 5 (out): two inverters between ground and the rail
+B1   i1   0    V = v(rail) * (0.5 + 0.5*tanh((v(x) - 0.5*v(rail))/0.3))
+R1   i1   ox2  1k
+C1   ox2  rail 100p
+B2   i2   0    V = v(rail) * (0.5 + 0.5*tanh((v(ox2) - 0.5*v(rail))/0.3))
+R2   i2   ox3  1k
+C2   ox3  rail 100p
+* discharge
+R134 ox3  b22  22k
+R133 b22  rail 2.2k
+Q22  c    b22  rail npn1
+* Tr23 stops the clock while the chorus is off; here it is held off
+Q23  b    b23  rail npn1
+R131 b23  rail 33k
+.ic v(c)=-14
+.control
+echo "lfovolts delayms" > ref/chorus_clock.txt
+foreach lv -9.48 -4.74 0 4.74 9.48
+  alter vlfo = $lv
+  tran 5n 400u 0 5n
+  meas tran t1 when v(c)=-12 rise=8
+  meas tran t2 when v(c)=-12 rise=18
+  let ms = 256e3*(t2-t1)/10
+  echo "$lv $&ms" >> ref/chorus_clock.txt
+end
+.endc
+.end

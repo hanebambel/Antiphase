@@ -1,0 +1,32 @@
+* The pedal's one adjustment, as the service notes have it: a 200 Hz square wave of 25 mV peak to peak at
+* INPUT, LEVEL and DRIVE full, TONE at its centre, TURBO on, and RT-1 turned "for a symmetrical waveform with
+* respect to the center horizontal line" on a scope at OUTPUT. Taken here as: the output's highest and lowest
+* points equally far from zero. RT-1 moves where stages A and B rest; stage B is against the supply on one
+* half of the square and against ground on the other, and holds its average at its bias through C21.
+*   ref/od2_trim.txt  per line: RT-1's wiper as a part of its track, the bias in volts, the output's highest and
+*                     lowest volts, stage B's output's highest and lowest. The middle line is the setting
+*                     od2_core.inc carries; either side of it the sum of the first two changes sign.
+.param drive = 1
+.param tone = 0.5
+.param level = 1
+.param turbo = 1
+.param rload = 1Meg
+.include od2_core.inc
+Vin in 0 PULSE(-12.5m 12.5m 0 2u 2u 2.498m 5m)
+.options reltol=1e-5
+.control
+echo "sym bias hi lo bhi blo" > ref/od2_trim.txt
+foreach s 0.4269 0.4769 0.5269
+  alterparam sym = $s
+  reset
+  tran 2u 300m 250m 2u
+  meas tran hi max v(out)
+  meas tran lo min v(out)
+  meas tran bhi max v(bout)
+  meas tran blo min v(bout)
+  let bias = v(v26)[0]
+  echo "$s $&bias $&hi $&lo $&bhi $&blo" >> ref/od2_trim.txt
+  destroy all
+end
+.endc
+.end

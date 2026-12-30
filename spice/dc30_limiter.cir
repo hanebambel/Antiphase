@@ -1,0 +1,32 @@
+* Delay unit (Roland DC-30 Service Notes, board ET-38A, schematic p.3): second mixer and limiter, half of IC3.
+* Inverting, idling at +7 V. The dry signal enters through R19, the repeats through R20, both through C17.
+* Two diodes stand between the inverting input and two taps on the output: D1 towards a tap pulled up to +14 V
+* (R23, R22), D2 from a tap pulled down to ground (R24, R21). At rest both are reverse biased; when the output
+* has moved far enough either way one conducts, and the gain falls from R25 / R19 to about R23 / R19.
+*
+* Printed: every resistor but R24, whose value is damaged on the scan (3.9 k taken; see Circuit.h).
+* Assumed: the diode (1S1588: an ordinary small silicon diode), an ideal amplifier that reaches 5.5 V either side.
+* Here C17 is a wire and only the dry input is driven: a DC sweep of the output against the input, both
+* measured from +7 V. ref/dc30_limiter.txt: input volts, output volts.
+.model dsw D (IS=4n N=1.9)
+.options temp=25 tnom=25
+Vcc  vcc 0   14
+Vref ref 0   7
+Vin  in  ref 0
+R19  in  sum 68k
+R25  sum out 100k
+D1   sum a   dsw
+R23  a   out 1.5k
+R22  a   vcc 33k
+D2   b   sum dsw
+R24  b   out 3.9k
+R21  b   0   33k
+B1   out 0   V = 7 + 5.5*tanh(2e4*(v(ref) - v(sum)))
+.control
+set wr_singlescale
+set wr_vecnames
+dc Vin -8 8 0.02
+let volts = v(out) - 7
+wrdata ref/dc30_limiter.txt volts
+.endc
+.end

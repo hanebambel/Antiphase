@@ -1,0 +1,26 @@
+* Ladder low-pass, small signals: source to output node at three dial settings and three EMPHASIS settings.
+.param dial = 440
+.param emphasis = 0
+.param loopac = 0
+.include ladder_core.inc
+V1 src 0 dc 0 ac 1
+.control
+set wr_singlescale
+set wr_vecnames
+shell rm -f ref/ladder_ac.txt
+set appendwrite
+foreach d 80 440 3520 16000
+  foreach e 0 5 7
+    alterparam dial = $d
+    alterparam emphasis = $e
+    reset
+    ac dec 12 10 40k
+    let dial = $d + 0*real(v(out))
+    let emph = $e + 0*real(v(out))
+    let re = real(v(out))
+    let im = imag(v(out))
+    wrdata ref/ladder_ac.txt dial emph re im
+  end
+end
+.endc
+.end

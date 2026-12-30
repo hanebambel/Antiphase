@@ -1,0 +1,28 @@
+* Ladder low-pass: the gain once round the emphasis loop, measured across the 0 V source in the right base lead,
+* at the frequency where its phase comes back to zero. That is where the board starts to sing once the gain
+* reaches 1. With the dial at 440 Hz it reads 1.000 at EMPHASIS 7.5: the factory's REGEN CAL target
+* (oscillation starts between 7 and 8).
+.param dial = 440
+.param emphasis = 7.5
+.param loopac = 1
+.include ladder_core.inc
+V1 src 0 dc 0 ac 0
+.control
+echo "dial emphasis hz gain" > ref/ladder_loop.txt
+foreach d 55 110 220 440 1760 7040 16000
+  foreach e 7.5 10
+    alterparam dial = $d
+    alterparam emphasis = $e
+    reset
+    let lo = $d / 2
+    let hi = $d * 3
+    ac dec 2000 $&lo $&hi
+    let re = real(v(bfb)/v(q30b))
+    let im = imag(v(bfb)/v(q30b))
+    meas ac hz when im=0 fall=1
+    meas ac gain find re when im=0 fall=1
+    echo "$d $e $&hz $&gain" >> ref/ladder_loop.txt
+  end
+end
+.endc
+.end

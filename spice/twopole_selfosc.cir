@@ -1,0 +1,67 @@
+* The two-pole low-pass singing: no input, cutoff 500 Hz, PEAK at 8, 9 and 10, then at 10 with the trimmer at either end of
+* what lets it sing. A kick to begin with.
+.param fc = 500
+.param x = 0.8
+.param vr = 500
+.include twopole_low.inc
+V1 sig 0 PULSE(0 1 1m 1u 1u 0.2m 100)
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+echo "x vr pp hz" > ref/twopole_selfosc.txt
+alterparam x = 0.8
+alterparam vr = 500
+reset
+tran 4u 0.5 0 1u
+meas tran vmax max v(out) from=0.4 to=0.5
+meas tran vmin min v(out) from=0.4 to=0.5
+meas tran t1 when v(out)=0 rise=150
+meas tran t2 when v(out)=0 rise=190
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "0.8 500 $&pp $&hz" >> ref/twopole_selfosc.txt
+alterparam x = 0.9
+alterparam vr = 500
+reset
+tran 4u 0.5 0 1u
+meas tran vmax max v(out) from=0.4 to=0.5
+meas tran vmin min v(out) from=0.4 to=0.5
+meas tran t1 when v(out)=0 rise=150
+meas tran t2 when v(out)=0 rise=190
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "0.9 500 $&pp $&hz" >> ref/twopole_selfosc.txt
+alterparam x = 1.0
+alterparam vr = 500
+reset
+tran 4u 0.5 0 1u
+meas tran vmax max v(out) from=0.4 to=0.5
+meas tran vmin min v(out) from=0.4 to=0.5
+meas tran t1 when v(out)=0 rise=150
+meas tran t2 when v(out)=0 rise=190
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "1.0 500 $&pp $&hz" >> ref/twopole_selfosc.txt
+alterparam x = 1.0
+alterparam vr = 0
+reset
+tran 4u 0.5 0 1u
+meas tran vmax max v(out) from=0.4 to=0.5
+meas tran vmin min v(out) from=0.4 to=0.5
+meas tran t1 when v(out)=0 rise=150
+meas tran t2 when v(out)=0 rise=190
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "1.0 0 $&pp $&hz" >> ref/twopole_selfosc.txt
+alterparam x = 1.0
+alterparam vr = 1100
+reset
+tran 4u 0.5 0 1u
+meas tran vmax max v(out) from=0.4 to=0.5
+meas tran vmin min v(out) from=0.4 to=0.5
+meas tran t1 when v(out)=0 rise=150
+meas tran t2 when v(out)=0 rise=190
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "1.0 1100 $&pp $&hz" >> ref/twopole_selfosc.txt
+.endc
+.end

@@ -1,0 +1,15 @@
+* Low-pass filter driven hard: cutoff 1 kHz, resonance current 150 uA, two tones (one below, one above cutoff).
+.param fc = 1000
+.param ir = 150u
+.include vcf_core.inc
+V1 a   0 SIN(0 0.5 220)
+V2 src a SIN(0 0.7 3100)
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9
+.control
+set wr_singlescale
+set wr_vecnames
+tran 2.6041666666667u 20m 0 0.4u
+linearize v(v4)
+wrdata ref/vcf_driven.txt v(v4)
+.endc
+.end

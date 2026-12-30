@@ -1,0 +1,19 @@
+* The two-pole low-pass for small signals: cutoff 1 kHz, PEAK at 0 and at 5.
+.param fc = 1000
+.param x = 0
+.param vr = 500
+.include twopole_low.inc
+V1 sig 0 DC 0 AC 1
+.control
+set wr_singlescale
+set wr_vecnames
+op
+print v(ba) v(bb)
+ac dec 5 1 100k
+wrdata ref/twopole_ac_low_0.txt vr(out) vi(out)
+alterparam x = 0.5
+reset
+ac dec 5 1 100k
+wrdata ref/twopole_ac_low_5.txt vr(out) vi(out)
+.endc
+.end

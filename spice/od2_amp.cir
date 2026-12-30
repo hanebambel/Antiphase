@@ -1,0 +1,34 @@
+* One of the pedal's three amplifiers by itself (od2_parts.inc), its inputs and its output held by sources.
+*   ref/od2_amp.txt  amps out of the PNP's collector against the volts between the two inputs (the feedback
+*                    input above the signal input), -60 to 60 mV; per line also the supply, the signal input's
+*                    voltage and the voltage the output is held at. Supply 5.6 V as stages A and B have it,
+*                    with the signal input at rest, low and high and the output at three heights; then 8.2 V
+*                    as stage C has it; then both with the output so near the supply that the PNP saturates.
+.options temp=25 tnom=25
+.include od2_parts.inc
+Vr rail 0 5.6
+Vp plus 0 2.766
+Vd minus plus 0
+Vo out 0 2.8
+X1 plus minus out rail od2amp
+.control
+set wr_singlescale
+set wr_vecnames
+shell rm -f ref/od2_amp.txt
+set appendwrite
+foreach case 5.6:2.766:2.8 5.6:2.766:0.5 5.6:2.766:5.2 5.6:1.5:2.8 5.6:4.2:2.8 8.2:4.1:4.1 8.2:4.1:1 8.2:4.1:7.5 8.2:2:4.1 8.2:6.5:4.1 5.6:2.766:5.4 5.6:2.766:5.5 5.6:2.766:5.54 5.6:2.9:5.57 8.2:4.1:8.1 8.2:4.4:8.15
+  set r = `echo $case | cut -d: -f1`
+  set p = `echo $case | cut -d: -f2`
+  set o = `echo $case | cut -d: -f3`
+  alter Vr dc = $r
+  alter Vp dc = $p
+  alter Vo dc = $o
+  dc Vd -60m 60m 0.5m
+  let supply = $r + 0*v(out)
+  let signal = $p + 0*v(out)
+  let held = $o + 0*v(out)
+  let amps = i(Vo)
+  wrdata ref/od2_amp.txt supply signal held amps
+end
+.endc
+.end

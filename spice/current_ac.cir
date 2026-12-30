@@ -1,0 +1,18 @@
+* The third low-pass for small signals: corner 1 kHz, the resonance amplifier off and at 300 uS. Ohms: volts out per ampere in.
+.param fc = 1000
+.param gm = 0
+.include current_core.inc
+V1 sig 0 DC 0 AC 1
+.control
+set wr_singlescale
+set wr_vecnames
+op
+print v(oa) v(ob) v(oc) v(od)
+ac dec 5 1 100k
+wrdata ref/current_ac_0.txt vr(out) vi(out)
+alterparam gm = 300u
+reset
+ac dec 5 1 100k
+wrdata ref/current_ac_300.txt vr(out) vi(out)
+.endc
+.end

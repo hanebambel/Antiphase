@@ -1,0 +1,36 @@
+* The service notes' ADJUSTMENT AND CHECKING table run on the netlist (od2_core.inc): a sine of -60 dBm at
+* INPUT, a voltmeter at OUTPUT. The notes print no reference for dBm; the same maker's DS-1 notes print
+* 0 dBm = 0.775 V rms, taken from there. Read here as true rms over 20 ms, 0.3 s after the start.
+*   ref/od2_factory.txt  per line: TURBO, DRIVE, TONE, LEVEL, hertz, and the output in dBm.
+*   Printed: GAIN at 1 kHz, LEVEL full, TONE centre: TURBO off, DRIVE full -32.5 dBm, DRIVE at zero -75 dBm;
+*   TURBO on -24 dBm and -56 dBm; all +-3 dB. TONE at 2 kHz, TURBO on, DRIVE at zero: full -56 dBm, at zero
+*   -65 dBm, +-3 dB, and 9 +-1 dB between the two.
+.param drive = 1
+.param tone = 0.5
+.param level = 1
+.param turbo = 0
+.param rload = 1Meg
+.param hz = 1000
+.include od2_core.inc
+Vin in 0 SIN(0 1.09602m {hz})
+.options reltol=1e-5
+.control
+echo "turbo drive tone level hz dbm" > ref/od2_factory.txt
+foreach case 0:1:0.5:1000 0:0:0.5:1000 1:1:0.5:1000 1:0:0.5:1000 1:0:1:2000 1:0:0:2000
+  set t = `echo $case | cut -d: -f1`
+  set d = `echo $case | cut -d: -f2`
+  set o = `echo $case | cut -d: -f3`
+  set f = `echo $case | cut -d: -f4`
+  alterparam turbo = $t
+  alterparam drive = $d
+  alterparam tone = $o
+  alterparam hz = $f
+  reset
+  tran 2u 320m 300m 2u
+  meas tran volts rms v(out) from=300m to=320m
+  let dbm = 20 * log10(volts / 0.775)
+  echo "$t $d $o 1 $f $&dbm" >> ref/od2_factory.txt
+  destroy all
+end
+.endc
+.end

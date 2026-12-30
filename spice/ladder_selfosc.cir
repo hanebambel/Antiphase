@@ -1,0 +1,29 @@
+* Ladder low-pass singing by itself with EMPHASIS at 10: pitch and swing at the output node across the dial.
+* 440 and 1760 Hz are the factory's RANGE and SCALE targets, which is how amps440 and scale were found.
+* Run twice: as drawn (caps 1), and with the transistor capacitances taken out (caps 0), which is the board the
+* real-time model describes.
+.param dial = 440
+.param emphasis = 10
+.param loopac = 0
+.include ladder_core.inc
+V1 src 0 dc 0 pulse(0 0.1 1m 10u 10u 1m 1)
+.options method=trap reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+echo "caps dial hz pp" > ref/ladder_selfosc.txt
+foreach c 1 0
+foreach d 110 220 440 1760 7040 16000
+  alterparam caps = $c
+  alterparam dial = $d
+  reset
+  let step = 1 / $d / 400
+  let stop = 0.2 + 44 / $d
+  tran $&step $&stop 0 $&step
+  meas tran ta when v(vca)=0 rise=1 td=0.2
+  meas tran tb when v(vca)=0 rise=41 td=0.2
+  meas tran pp pp v(out) from=0.2 to=$&stop
+  let hz = 40 / (tb - ta)
+  echo "$c $d $&hz $&pp" >> ref/ladder_selfosc.txt
+end
+end
+.endc
+.end

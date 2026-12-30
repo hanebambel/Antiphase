@@ -1,0 +1,63 @@
+* Chorus filters (jack board, p.15): what sits ahead of each delay line, and what follows it up to the mixer.
+* The followers are generic PNP transistors (gain 280 assumed: the parts list names 2SA1015-GR, 200 to 400, or -Y).
+* The delay line itself is not in the netlist: "pre" ends at its input pin, "post" starts at its two outputs.
+.model pnpg PNP (IS=1e-14 BF=280)
+Vcc vcc 0 15
+Vee vee 0 -15
+
+* ---- ahead of the delay line: IC2b's output to the chip's input pin
+Vin  in   0    DC 0 AC 1
+R89  in   a1   22k
+R88  a1   b13  22k
+C33  a1   e13  820p
+C31  b13  0    680p
+Q13  vee  b13  e13 pnpg
+R90  vcc  e13  22k
+R92  e13  a2   22k
+R93  a2   b14  22k
+C34  a2   e14  1800p
+C32  b14  0    270p
+Q14  vee  b14  e14 pnpg
+R91  vcc  e14  10k
+C44  e14  a3   0.1u
+R120 a3   bias 100k
+Vb   bias 0    -8
+R122 a3   pre  10k
+C52  pre  0    2.2n
+
+* ---- after the delay line: the chip's two outputs to the mixer
+Vbbd o    0    DC -7 AC 1
+R118 o    j    3.3k
+R119 o    j    3.3k
+R117 j    0    47k
+C45  j    0    2.2n
+R98  j    c1   22k
+R97  c1   b15  22k
+C37  c1   e15  820p
+C35  b15  0    680p
+Q15  vee  b15  e15 pnpg
+R94  e15  0    10k
+R96  e15  c2   22k
+R95  c2   b16  22k
+C38  c2   e16  1800p
+C36  b16  0    270p
+Q16  vee  b16  e16 pnpg
+R100 e16  0    10k
+C28  e16  t    1u
+R103 t    0    22k
+R72  t    sum  39k
+* mixer IC6a; "post" is scaled so that the dry signal through its 47 k input would read 1
+Emix mix  0    0 sum 1e6
+R70  mix  sum  100k
+Epost post 0   0 mix 0.47
+
+.control
+set wr_singlescale
+set wr_vecnames
+set units=degrees
+op
+print v(e13) v(e14) v(e15) v(e16)
+ac dec 20 10 100k
+wrdata ref/chorus_filter.txt vdb(pre) vp(pre) vdb(post) vp(post)
+.endc
+.end

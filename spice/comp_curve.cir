@@ -1,0 +1,25 @@
+* The compressor's knee: the detector swept through 60 dB, RATIO right up and at half way, HARD and SOFT. Volts behind the
+* ratio's amplifier, which is what the times work on.
+.param vtw = -1
+.param x = 1
+.param ratt = 0
+.param rrel = 0
+.param rsoft = 1e12
+.param peak = 1
+.include comp_core.inc
+Vdet det 0 0
+.control
+set wr_singlescale
+set wr_vecnames
+dc Vdet -0.1 0.3 0.005
+wrdata ref/comp_curve_hard.txt v(o1x)
+alterparam rsoft = 1k
+reset
+dc Vdet -0.1 0.3 0.005
+wrdata ref/comp_curve_soft.txt v(o1x)
+alterparam x = 0.5
+reset
+dc Vdet -0.1 0.3 0.005
+wrdata ref/comp_curve_half.txt v(o1x)
+.endc
+.end

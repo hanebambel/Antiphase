@@ -1,0 +1,29 @@
+* Chorus LFO (jack board, p.15): Schmitt trigger IC1a and integrator IC1b, with the rate switch Tr1 on and off.
+* The op-amps are ideal apart from the Schmitt trigger's output limit (13.5 V assumed; the rate does not depend on it).
+.subckt lfo tri params: rg=680k
+Bsch sch 0   V = 13.5*tanh(1e4*v(p))
+R6   sch p   47k
+R7   tri p   33k
+R5   sch n   1Meg
+R8   n   inv 2.2Meg
+Rg   n   0   {rg}
+C3   inv tri 0.1u
+Eint tri 0   0 inv 1e6
+.ends
+* Chorus I: Tr1 conducts, R4 680 k to ground. Chorus II: Tr1 off, R3 2.2 M in series with it.
+X1 slow lfo rg=680k
+X2 fast lfo rg=2880k
+.ic v(slow)=1 v(fast)=1
+.control
+tran 0.1m 8 0 0.1m uic
+meas tran s1 when v(slow)=0 rise=2
+meas tran s2 when v(slow)=0 rise=3
+meas tran f1 when v(fast)=0 rise=2
+meas tran f2 when v(fast)=0 rise=3
+meas tran peak max v(slow) from=2 to=8
+let slowhz = 1/(s2 - s1)
+let fasthz = 1/(f2 - f1)
+echo "slowhz fasthz peak" > ref/chorus_lfo.txt
+echo "$&slowhz $&fasthz $&peak" >> ref/chorus_lfo.txt
+.endc
+.end

@@ -1,0 +1,41 @@
+* A 100 Hz tone that jumps up by 24 dB for 100 ms and back, through the level detector (its data sheet's law: the running mean
+* of the square, in decibels) and the control path. Millivolts at the gain cell, 6.1 of them a decibel.
+*   fast: PEAK, both knobs right down     slow: PEAK, 100 k and 200 k     rms: RMS, where the two knobs do nothing
+.param vtw = -1
+.param x = 1
+.param ratt = 0
+.param rrel = 0
+.param rsoft = 1e12
+.param peak = 1
+.param tau = 79.5u
+.include comp_core.inc
+Ven  en  0 PWL(0 0.25 0.05 0.25 0.05001 4 0.15 4 0.15001 0.25 1 0.25)
+Bsq  0   sq I = (v(en)*sin(628.318530717959*time))^2
+Rsq  sq  0  1
+Rms  sq  ms 1k
+Cms  ms  0  {tau/1k}
+Bdet det 0 V = 0.0061*10*log10(max(v(ms), 1e-9)/0.004489)
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.ic v(ms) = 0
+.control
+set wr_singlescale
+set wr_vecnames
+tran 50u 0.4 0 4u uic
+linearize v(ecn)
+wrdata ref/comp_burst_fast.txt v(ecn)
+alterparam ratt = 100k
+alterparam rrel = 200k
+reset
+tran 50u 0.4 0 4u uic
+linearize v(ecn)
+wrdata ref/comp_burst_slow.txt v(ecn)
+alterparam ratt = 0
+alterparam rrel = 0
+alterparam peak = 0
+alterparam tau = 17.43m
+reset
+tran 50u 0.4 0 4u uic
+linearize v(ecn)
+wrdata ref/comp_burst_rms.txt v(ecn)
+.endc
+.end

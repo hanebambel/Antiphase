@@ -1,0 +1,27 @@
+* The two-pole low-pass driven with two tones, one below and one above its cutoff of 1 kHz, PEAK at 6: one oscillator's
+* level, then eight times that at 6.5 with the cutoff at 4 kHz, where cells, diodes and followers all let go.
+.param fc = 1000
+.param x = 0.6
+.param vr = 500
+.param a1 = 0.6
+.param a2 = 0.4
+.include twopole_low.inc
+V1 a   0 SIN(0 {a1} 220)
+V2 sig a SIN(0 {a2} 3100)
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+set wr_singlescale
+set wr_vecnames
+tran 2.6041666666667u 20m 0 0.4u
+linearize v(out)
+wrdata ref/twopole_driven_low.txt v(out)
+alterparam fc = 4000
+alterparam x = 0.65
+alterparam a1 = 4.8
+alterparam a2 = 3.2
+reset
+tran 2.6041666666667u 20m 0 0.2u
+linearize v(out)
+wrdata ref/twopole_over_low.txt v(out)
+.endc
+.end

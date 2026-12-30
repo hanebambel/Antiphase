@@ -1,0 +1,30 @@
+* The third low-pass singing: corner 440 Hz, no input, the resonance amplifier at 495 uS, which is the knob right up once the
+* loop is set to start singing at 8.25. A kick to begin with.
+.param fc = 440
+.param gm = 495u
+.include current_core.inc
+V1 sig 0 PULSE(0 5u 1m 1u 1u 0.2m 100)
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9
+.control
+tran 4u 0.6 0 1u
+meas tran vmax max v(out) from=0.5 to=0.6
+meas tran vmin min v(out) from=0.5 to=0.6
+meas tran t1 when v(out)=0 rise=150
+meas tran t2 when v(out)=0 rise=190
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "pp hz" > ref/current_selfosc.txt
+echo "$&pp $&hz" >> ref/current_selfosc.txt
+* and at 16 Hz, where the 10 uF in the way back lets more through: louder, and a little flat
+alterparam fc = 16
+reset
+tran 40u 8 0 20u
+meas tran vmax max v(out) from=7 to=8
+meas tran vmin min v(out) from=7 to=8
+meas tran t1 when v(out)=0 rise=20
+meas tran t2 when v(out)=0 rise=60
+let pp = vmax - vmin
+let hz = 40/(t2 - t1)
+echo "$&pp $&hz" >> ref/current_selfosc.txt
+.endc
+.end

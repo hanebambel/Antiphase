@@ -1,0 +1,78 @@
+* The overload loop closed: the LOW output jack patched into the EXTERNAL INPUT, MAIN OUTPUT VOLUME full, the
+* loudness contour held (overload_core.inc). Volts at the filter's output node, less its resting voltage, from a
+* start at rest; the first 0.3 s are not kept.
+*   ref/overload_thick.txt    cutoff 1 kHz, one oscillator's level of 110 Hz, input volume at 0.7: below the
+*                             point where the loop sings; the low notes come out a third bigger
+*   ref/overload_driven.txt   the same at 0.9: the loop would sing, and the oscillator holds it
+*   ref/overload_quiet.txt    cutoff 4 kHz, 440 Hz at 0.5 V, input volume at 0.8
+*   ref/overload_emphasis.txt cutoff 1 kHz, EMPHASIS 6, 110 Hz, input volume at 0.8: both loops at once
+*   ref/overload_taken.txt    cutoff 1 kHz, 110 Hz, input volume full: the loop's own note takes over, near
+*                             51 Hz and not locked to the oscillator's
+*   ref/overload_sings_*.txt  cutoff 2 kHz, no input but a 1 ms knock to start it, input volume at 0.9 and full
+.param dial = 1000
+.param emphasis = 0
+.param loopac = 0
+.param vol = 1
+.param extvol = 0.7
+.param contour = 5
+.param a1 = 1.75
+.param f1 = 110
+.param kick = 0
+.include overload_core.inc
+V1 src a SIN(0 {a1} {f1})
+V2 a 0 PULSE(0 {kick} 1m 10u 10u 1m 100)
+Rcable lo jack 1m
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+set wr_singlescale
+set wr_vecnames
+op
+let rest = v(out)
+tran 20.833333333333u 0.34 0.3 4u
+linearize v(out)
+let thick = v(out) - op1.rest
+wrdata ref/overload_thick.txt thick
+alterparam extvol = 0.9
+reset
+tran 20.833333333333u 0.34 0.3 4u
+linearize v(out)
+let driven = v(out) - op1.rest
+wrdata ref/overload_driven.txt driven
+alterparam extvol = 0.8
+alterparam dial = 4000
+alterparam f1 = 440
+alterparam a1 = 0.5
+reset
+tran 20.833333333333u 0.34 0.3 4u
+linearize v(out)
+let quiet = v(out) - op1.rest
+wrdata ref/overload_quiet.txt quiet
+alterparam dial = 1000
+alterparam f1 = 110
+alterparam a1 = 1.75
+alterparam emphasis = 6
+reset
+tran 20.833333333333u 0.34 0.3 4u
+linearize v(out)
+let emphasis = v(out) - op1.rest
+wrdata ref/overload_emphasis.txt emphasis
+alterparam emphasis = 0
+alterparam extvol = 1
+reset
+tran 83.333333333333u 0.5 0.3 4u
+linearize v(out)
+let taken = v(out) - op1.rest
+wrdata ref/overload_taken.txt taken
+alterparam dial = 2000
+alterparam a1 = 0
+alterparam kick = 0.5
+foreach x 0.9 1
+  alterparam extvol = $x
+  reset
+  tran 83.333333333333u 1.0 0.8 8u
+  linearize v(out)
+  let sings = v(out) - op1.rest
+  wrdata ref/overload_sings_{$x}.txt sings
+end
+.endc
+.end

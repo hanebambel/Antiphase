@@ -1,0 +1,33 @@
+* Ladder low-pass: how much tail current the exponential converter can deliver. Q26 and Q28 with their resistors,
+* the bottom pair of the ladder above them, the control node swept. The current follows an exponential until
+* Q28 has no voltage left across it (the bottom pair's emitters sit near 1.4 V, and R60 takes its share).
+.options temp=25 tnom=25
+.model tis97 npn (is=1.5e-13 bf=1200 ise=3.92e-14 ne=1.31 vaf=52 cje=10p cjc=3p tf=0.8n)
+* TIS92 and TIS93: DATASHEET gain 160 typical; IS and VAF ASSUMED. The ceiling does not hang on them.
+.model tis92 npn (is=3e-14 bf=160 vaf=50)
+.model tis93 pnp (is=3e-14 bf=160 vaf=50)
+Vp  vp 0 10
+Vn  vn 0 -10
+Vb0 b0 0 1.96
+Vb1 b1 0 3.43
+Q29 b1 b0 m tis97
+Q30 b1 b0 m tis97
+R60 m c28 680
+Q28 c28 n 0 tis92
+Q26 c26 cv n tis93
+R45 c26 vn 330
+R39a vp wiper 5k
+R39b wiper 0 5k
+R46 wiper n 68k
+Vc  cv 0 0
+.control
+dc Vc -0.15 0.25 0.002
+let amps = -i(vb1)
+meas dc ceiling max amps
+meas dc knee when amps=1.5m
+meas dc at40 find amps at=-0.1
+let octave = 1
+echo "ceiling" > ref/ladder_range.txt
+echo "$&ceiling" >> ref/ladder_range.txt
+.endc
+.end

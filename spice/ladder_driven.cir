@@ -1,0 +1,36 @@
+* Ladder low-pass driven with two tones (one below, one above the cutoff), dial at 1 kHz. Volts at the mixer side
+* of the 33 k, where one oscillator at full level is 1.75 V peak.
+*   hot:   3.5 V peak in all, EMPHASIS 5: two oscillators' worth
+*   over:  dial at 8 kHz, EMPHASIS 0, 110 Hz at 8 V with 3.1 kHz at 1.5 V: as much as the 10 V rails allow into
+*          an open filter. With little feedback to hold the level down the output amplifier clips on both
+*          sides, at the bottom against its own saturating transistor (ref/ladder_overdriven.txt)
+.param dial = 1000
+.param emphasis = 5
+.param loopac = 0
+.param a1 = 2.0
+.param a2 = 1.5
+.param f1 = 220
+.include ladder_core.inc
+V1 a   0 SIN(0 {a1} {f1})
+V2 src a SIN(0 {a2} 3100)
+.options reltol=1e-6 abstol=1e-14 vntol=1e-9
+.control
+set wr_singlescale
+set wr_vecnames
+op
+let rest = v(out)
+tran 2.6041666666667u 20m 0 0.4u
+linearize v(out)
+let hot = v(out) - op1.rest
+wrdata ref/ladder_driven.txt hot
+alterparam dial = 8000
+alterparam emphasis = 0
+alterparam a1 = 8.0
+alterparam f1 = 110
+reset
+tran 2.6041666666667u 20m 0 0.4u
+linearize v(out)
+let over = v(out) - op1.rest
+wrdata ref/ladder_overdriven.txt over
+.endc
+.end

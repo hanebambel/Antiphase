@@ -1,0 +1,53 @@
+* HPF switch: all four positions at once, one copy of the network per position.
+* Values from the Juno-106 service notes p.15 (jack board): IC3 4052, IC4 M5218L.
+* The summing amp inverts; Eflip turns the result back so it compares directly with the model.
+
+.subckt hpf in out ron0=1e12 ron1=1e12 ron2=1e12 ron3=1e12
+C14  in   ycom 10u
+R39  ycom 0    33k
+* 4052 channels: the selected one has its on-resistance, the others are open
+Rs0  ycom y0 {ron0}
+Rs1  ycom y1 {ron1}
+Rs2  ycom y2 {ron2}
+Rs3  ycom y3 {ron3}
+* Y0: 4.7 nF (position 3)
+R23  y0 0 1meg
+C11  y0 n0 4.7n
+R28  n0 s 47k
+* Y1: 15 nF (position 2)
+R21  y1 0 1meg
+C10  y1 n1 15n
+R26  n1 s 47k
+* Y2: flat (position 1)
+R27  y2 s 47k
+* Y3: flat plus the bass boost side chain (position 0)
+R25  y3 s 47k
+R22  y3 a 47k
+C9   y3 a 47n
+C8   a  0 10n
+R20  a  p 47k
+E4b  b  0 p m 1e6
+R18  b  m 100k
+C6   b  m 22n
+R19  m  0 10k
+R24  b  s 220k
+* IC4a summing amp
+E4a  raw 0 0 s 1e6
+R29  raw s 47k
+Eflip out 0 0 raw 1
+.ends
+
+Vin in 0 AC 1
+X0 in out0 hpf ron3=125
+X1 in out1 hpf ron2=125
+X2 in out2 hpf ron1=125
+X3 in out3 hpf ron0=125
+
+.control
+set wr_singlescale
+set wr_vecnames
+set units=degrees
+ac dec 20 10 20k
+wrdata ref/hpf.txt vdb(out0) vp(out0) vdb(out1) vp(out1) vdb(out2) vp(out2) vdb(out3) vp(out3)
+.endc
+.end

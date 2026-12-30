@@ -1,0 +1,44 @@
+* The overload loop's two amplifiers, one at a time (overload_core.inc).
+*   ref/overload_rest.txt      at rest: the tail currents of the amplifier's three stages (Q18, Q21, Q1) and of
+*                              the pre-amplifier's pair, amps
+*   ref/overload_amp.txt       the voltage-controlled amplifier's curve: amps in Q17's collector (at DC its only
+*                              load is R29) against the signal at its input, as the volts a current pushed into
+*                              Q16's base would make across R34 if the base drew nothing
+*   ref/overload_preamp_*.txt  the external input's pre-amplifier with its volume fully up: volts at the mixer
+*                              side of C20 for a 1 kHz sine at the jack of 5 mV (straight), 40 mV (the lower
+*                              half already flattening) and 300 mV (against both limits), from rest
+.param dial = 1000
+.param emphasis = 0
+.param loopac = 0
+.param vol = 1
+.param extvol = 1
+.param contour = 5
+.param amp = 5m
+.include overload_core.inc
+Vsrc src 0 0
+Vsig sig 0 0
+Gforce vcab vca sig 0 {1 / 820}
+Vjack jack 0 SIN(0 {amp} 1000)
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+set wr_singlescale
+set wr_vecnames
+op
+let tail1 = @q18[ic]
+let tail2 = @q21[ic]
+let tail3 = -@q1[ic]
+let tailpre = (v(pe) + 10) / 150k
+echo "tail1 tail2 tail3 tailpre" > ref/overload_rest.txt
+echo "$&tail1 $&tail2 $&tail3 $&tailpre" >> ref/overload_rest.txt
+dc Vsig -0.06 0.06 0.0005
+let amps = v(q17c) / 680
+wrdata ref/overload_amp.txt amps
+foreach a 5m 40m 300m
+  alterparam amp = $a
+  reset
+  tran 5.2083333333333u 20m 0 1u
+  linearize v(pin17)
+  wrdata ref/overload_preamp_{$a}.txt v(pin17)
+end
+.endc
+.end

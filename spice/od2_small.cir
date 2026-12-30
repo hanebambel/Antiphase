@@ -1,0 +1,56 @@
+* The pedal at rest and for small signals (od2_core.inc), into 1 M.
+*   ref/od2_rest.txt   one line. Volts: Q5's source, the bias of stages A and B, the outputs of stages A, B
+*                      and C, the output follower's emitter. Siemens through the switches that conduct: Q7,
+*                      Q17 and Q3 with TURBO off, Q16 with it on. Then the output follower's
+*                      transconductance and its base's conductance, siemens.
+*   ref/od2_small.txt  INPUT to OUTPUT from 20 Hz to 20 kHz; per line also TURBO, DRIVE, TONE and LEVEL
+*   ref/od2_small_bare.txt  the same with the transistors' capacitances taken out and the two bias lines held
+*                      still (bare = 1 in od2_parts.inc): the pedal as the real-time model has it
+.param drive = 1
+.param tone = 0.5
+.param level = 1
+.param turbo = 0
+.param rload = 1Meg
+.include od2_core.inc
+Vin in 0 dc 0 ac 1
+.control
+set wr_singlescale
+set wr_vecnames
+op
+let g7 = @j7[gds]
+let g17 = @j17[gds]
+let g3 = @j3[gds]
+let gm = @q2[gm]
+let gpi = @q2[gpi]
+alterparam turbo = 1
+reset
+op
+let g16 = @j16[gds]
+echo "a bias aout bout cout q2e g7 g17 g3 g16 gm gpi" > ref/od2_rest.txt
+echo "$&op1.v(a) $&op1.v(v26) $&op1.v(aout) $&op1.v(bout) $&op1.v(cout) $&op1.v(q2e) $&op1.g7 $&op1.g17 $&op1.g3 $&op2.g16 $&op1.gm $&op1.gpi" >> ref/od2_rest.txt
+set appendwrite
+foreach file ref/od2_small.txt ref/od2_small_bare.txt
+  shell rm -f $file
+  foreach case 0:0:0.5:1 0:0.5:0.5:1 0:1:0.5:1 0:0.7:0:0.3 0:0.7:1:0.6 1:0:0.5:1 1:0.5:0.5:1 1:1:0.5:1 1:0.7:0:0.3 1:0.7:1:0.6
+    set t = `echo $case | cut -d: -f1`
+    set d = `echo $case | cut -d: -f2`
+    set o = `echo $case | cut -d: -f3`
+    set l = `echo $case | cut -d: -f4`
+    alterparam turbo = $t
+    alterparam drive = $d
+    alterparam tone = $o
+    alterparam level = $l
+    reset
+    ac dec 8 20 20k
+    let turbo = $t + 0*real(v(out))
+    let drive = $d + 0*real(v(out))
+    let tone = $o + 0*real(v(out))
+    let level = $l + 0*real(v(out))
+    let re = real(v(out))
+    let im = imag(v(out))
+    wrdata $file turbo drive tone level re im
+  end
+  alterparam bare = 1
+end
+.endc
+.end
