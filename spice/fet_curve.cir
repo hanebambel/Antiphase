@@ -1,0 +1,50 @@
+* How much comes out for how much goes in: 1 kHz, both times fastest, every button and all four at once. Peak volts at the 27 k in;
+* effective volts behind the amplifier and the mean of the control voltage out, once it has settled. Button 0 is all four.
+.param k4 = 1g
+.param k8 = 1g
+.param k12 = 1g
+.param k20 = 0.05
+.param side = 0.05
+.param nofet = 0
+.param att = 1
+.param rel = 1
+.param amp = 0.01
+VIN in 0 SIN(0 {amp} 1k)
+.include fet_core.inc
+.control
+set wr_singlescale
+echo button in out control > ref/fet_curve.txt
+foreach button 4 8 12 20 0
+  alterparam k4 = 1g
+  alterparam k8 = 1g
+  alterparam k12 = 1g
+  alterparam k20 = 1g
+  if $button = 4
+    alterparam k4 = 0.05
+  end
+  if $button = 8
+    alterparam k8 = 0.05
+  end
+  if $button = 12
+    alterparam k12 = 0.05
+  end
+  if $button = 20
+    alterparam k20 = 0.05
+  end
+  if $button = 0
+    alterparam k4 = 0.05
+    alterparam k8 = 0.05
+    alterparam k12 = 0.05
+    alterparam k20 = 0.05
+  end
+  foreach a 0.01 0.03 0.05 0.08 0.12 0.2 0.35 0.6 1.0
+    alterparam amp = $a
+    reset
+    tran 4u 400m 390m 4u
+    meas tran out rms v(po2) from=390m to=400m
+    meas tran cvm avg v(cv) from=390m to=400m
+    echo $button $a $&out $&cvm >> ref/fet_curve.txt
+  end
+end
+.endc
+.end

@@ -1,0 +1,27 @@
+* The phaser's oscillator with SPEED at its end, a tenth and half of the way back, and at 0: the base of the current source, from
+* rest, and the triangle.
+.param balls = 0
+.param speed = 1
+.param r50 = 3845
+.include phaser_chain.inc
+.include phaser_lfo.inc
+Vin in 0 0
+.ic v(tri)=4.5 v(sh)=4.5 v(im)=4.5 v(k17)=0
+.control
+set wr_singlescale
+set wr_vecnames
+tran 100u 400m 0 20u
+linearize v(tri) v(sweep) v(sq)
+wrdata ref/phaser_lfo_fast.txt v(tri) v(sweep) v(sq)
+alterparam speed = 0.9
+reset
+tran 1m 3 0 100u
+linearize v(tri) v(sweep) v(sq)
+wrdata ref/phaser_lfo_middle.txt v(tri) v(sweep) v(sq)
+alterparam speed = 0
+reset
+tran 10m 30 0 1m
+linearize v(tri) v(sweep) v(sq)
+wrdata ref/phaser_lfo_slow.txt v(tri) v(sweep) v(sq)
+.endc
+.end

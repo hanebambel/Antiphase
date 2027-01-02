@@ -81,6 +81,7 @@ struct LowPass
             before[i] = last;
         }
 
+        double moved[4] {};
         for (iterations = 1; iterations <= maxIterations; ++iterations)
         {
             const double tq = std::tanh (a * (dryFeed * u - v[3]));
@@ -114,7 +115,11 @@ struct LowPass
             double biggest = 0.0;
             for (int i = 0; i < 4; ++i)
             {
-                v[i] += std::clamp (d[i], -vs, vs);   // tanh can send a full Newton step far past the answer
+                double move = std::clamp (d[i], -vs, vs);   // tanh can send a full Newton step far past the answer
+                if (iterations > 6 && move * moved[i] < 0.0 && std::abs (move) > 0.25 * std::abs (moved[i]))
+                    move *= 0.5;   // wide open and singing, whole steps can go to and fro round the answer for ever
+                moved[i] = move;
+                v[i] += move;
                 biggest = std::max (biggest, std::abs (d[i]));
             }
             if (biggest < 1.0e-5)   // each step leaves the square of itself over a few volts: under 1e-10 V

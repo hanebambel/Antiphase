@@ -1,0 +1,29 @@
+* The factory's adjustment: R49 shorted, 2.25 kHz at 100 mV peak to peak, R50 turned to the null (3845 ohms does it); then the
+* other nulls, the peak with BALLS at 9, two of the drawing's voltages, and the supply current without the op-amps' own.
+.param balls = 0
+.param r50 = 3845
+.include phaser_chain.inc
+Vin in 0 dc 0 ac 1
+Vsw sweep v45 0
+.control
+op
+let volts = v(eb)
+let bias = v(bus)
+let milliamps = -i(VP)*1e3
+let micro = -@q1b[ic]*1e6
+ac dec 2000 10 40k
+meas ac n1 min_at vdb(out) from=200 to=1200
+meas ac n2 min_at vdb(out) from=1200 to=4500
+meas ac n3 min_at vdb(out) from=4500 to=30000
+alterparam balls = 1
+reset
+ac dec 2000 10 40k
+meas ac low max_at vdb(out) from=10 to=300
+meas ac middle max_at vdb(out) from=600 to=2000
+meas ac high max_at vdb(out) from=2600 to=7000
+meas ac level max vm(out) from=600 to=2000
+let peak = 100*level
+echo "null1 null2 null3 peak1 peak2 peak3 peak_mVpp emitter_V bias_V supply_mA source_uA" > ref/phaser_factory.txt
+echo "$&ac1.n1 $&ac1.n2 $&ac1.n3 $&low $&middle $&high $&peak $&op1.volts $&op1.bias $&op1.milliamps $&op1.micro" >> ref/phaser_factory.txt
+.endc
+.end

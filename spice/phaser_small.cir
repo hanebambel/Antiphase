@@ -1,0 +1,26 @@
+* What the phaser does to a small signal with its sweep held still: gain from jack to jack, real and imaginary.
+* Middle of the sweep without and with feedback, then both ends of it (the base of Q1A 35 mV up is the low end).
+.param balls = 0
+.param r50 = 3845
+.include phaser_chain.inc
+Vin in 0 dc 0 ac 1
+Vsw sweep v45 0
+.control
+set wr_singlescale
+set wr_vecnames
+ac dec 60 20 20k
+wrdata ref/phaser_small_middle.txt vr(out) vi(out)
+alterparam balls = 1
+reset
+ac dec 60 20 20k
+wrdata ref/phaser_small_full.txt vr(out) vi(out)
+alterparam balls = 0.9
+reset
+alter Vsw dc = 0.035
+ac dec 60 20 20k
+wrdata ref/phaser_small_low.txt vr(out) vi(out)
+alter Vsw dc = -0.035
+ac dec 60 20 20k
+wrdata ref/phaser_small_high.txt vr(out) vi(out)
+.endc
+.end

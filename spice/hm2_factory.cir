@@ -1,0 +1,68 @@
+* The service notes' checks run on the netlist (hm2_core.inc), into 1 M.
+*   ref/hm2_factory.txt  one value a line, in this order:
+*     GAIN: 1 kHz of -70 dBm in, LEVEL full, both COLOR MIX centre, true rms in dBm: DIST full (printed -25 +-1),
+*     DIST at zero (printed -57 +-2). 0 dBm taken as 0.775 V, as in od2_factory.cir
+*     WAVEFORM: 200 Hz square of 20 mV peak to peak, DIST and LEVEL full, volts peak to peak: L and H at centre
+*     (printed 0.5), H full (2.2), H at zero (0.5), L full (0.8), L at zero (0.5). COLOR MIX otherwise centre
+*     COLOR MIX: DIST at zero, small signals. L full: hertz of the peak (printed 90 +-10), dB over the centre
+*     (21 +2/-3). H full: the same for each of its two peaks (printed 950 +-50 and 1300 +-200 Hz)
+.param dist = 1
+.param low = 0.5
+.param high = 0.5
+.param level = 1
+.param rload = 1Meg
+.param amp = 346.6u
+.param hz = 1000
+.param square = 0
+.include hm2_core.inc
+Bin inb 0 V = {square} > 0.5 ? 10m * tanh(400 * sin(6.283185307179586 * 200 * time)) : {amp} * sin(6.283185307179586 * {hz} * time)
+Vac in inb dc 0 ac 1
+.options reltol=1e-5
+.control
+set wr_singlescale
+set wr_vecnames
+echo "value" > ref/hm2_factory.txt
+foreach d 1 0
+  alterparam dist = $d
+  reset
+  tran 5u 420m 400m 5u
+  meas tran volts rms v(out) from=400m to=420m
+  let dbm = 20 * log10(volts / 0.775)
+  echo "$&dbm" >> ref/hm2_factory.txt
+  destroy all
+end
+alterparam square = 1
+alterparam dist = 1
+foreach case 0.5:0.5 0.5:1 0.5:0 1:0.5 0:0.5
+  set l = `echo $case | cut -d: -f1`
+  set h = `echo $case | cut -d: -f2`
+  alterparam low = $l
+  alterparam high = $h
+  reset
+  tran 5u 510m 500m 5u
+  meas tran swing pp v(out) from=500m to=510m
+  echo "$&swing" >> ref/hm2_factory.txt
+  destroy all
+end
+alterparam dist = 0
+alterparam low = 0.5
+reset
+ac lin 1801 60 1860
+let flat = vdb(out)
+foreach case 1:0.5:60:200 0.5:1:800:1100 0.5:1:1100:1600
+  set l = `echo $case | cut -d: -f1`
+  set h = `echo $case | cut -d: -f2`
+  set from = `echo $case | cut -d: -f3`
+  set to = `echo $case | cut -d: -f4`
+  alterparam low = $l
+  alterparam high = $h
+  reset
+  ac lin 1801 60 1860
+  let over = vdb(out) - ac1.flat
+  meas ac peak max over from=$from to=$to
+  meas ac at max_at over from=$from to=$to
+  echo "$&at" >> ref/hm2_factory.txt
+  echo "$&peak" >> ref/hm2_factory.txt
+end
+.endc
+.end

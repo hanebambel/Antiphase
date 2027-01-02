@@ -1,0 +1,35 @@
+* How far a band is open against the distance of its control voltage from the threshold: the current into the gain cell.
+* Two comparators with open collectors on one resistor to the supply, each led back through 100 k: whichever pulls more sets the
+* voltage. The band at 2 kHz, threshold 15 V x 10 k / 49.9 k = 3.006 V; the other comparator's voltage is far away.
+.model QC NPN(IS=1e-14 BF=200)
+.model D457 D(IS=2e-9 N=1.9 RS=1)
+.subckt comparator minus out vn
+E1 b 0 vol = 'max(-16, min(-13, -14.3 + 1000*v(minus)))'
+Rb b bb 10k
+Q1 out bb vn QC
+.ends
+Vp p 0 15
+Vn n 0 -15
+Vc1 cv1 0 3.006
+Vc2 cv2 0 0
+R25 p o 15k
+R26 o m1 100k
+R27 m1 n 49.9k
+R28 cv1 m1 10k
+X1 m1 o n comparator
+R29 o m2 100k
+R30 m2 n 27.4k
+R31 cv2 m2 10k
+X2 m2 o n comparator
+D4 o k D457
+R32 k i 27k
+Vi i 0 0
+.control
+set wr_singlescale
+set wr_vecnames
+dc Vc1 1.006 3.306 0.01
+let under = 3.006 - v(cv1)
+let amps = i(Vi)
+wrdata ref/bands_window.txt under amps v(o)
+.endc
+.end

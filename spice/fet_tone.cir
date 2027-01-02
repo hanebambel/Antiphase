@@ -1,0 +1,25 @@
+* A steady tone some 7 dB into the limiting at 20:1, both times fastest: 1 kHz and 50 Hz. The last 40 ms.
+.param k4 = 1g
+.param k8 = 1g
+.param k12 = 1g
+.param k20 = 0.05
+.param side = 0.05
+.param nofet = 0
+.param att = 1
+.param rel = 1
+.param hz = 1k
+VIN in 0 SIN(0 0.175 {hz})
+.include fet_core.inc
+.control
+set wr_singlescale
+set wr_vecnames
+tran 5u 500m 460m 5u
+linearize v(po2)
+wrdata ref/fet_tone_1k.txt v(po2)
+alterparam hz = 50
+reset
+tran 5u 500m 460m 5u
+linearize v(po2)
+wrdata ref/fet_tone_50.txt v(po2)
+.endc
+.end

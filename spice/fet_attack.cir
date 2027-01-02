@@ -1,0 +1,24 @@
+* The factory's attack test: 20 kHz from nothing, 10 dB into the limiting at 20:1, both ends of the control. The control voltage.
+.param k4 = 1g
+.param k8 = 1g
+.param k12 = 1g
+.param k20 = 0.05
+.param side = 0.05
+.param nofet = 0
+.param att = 1
+.param rel = 1
+VIN in 0 SIN(0 0.35 20k 1m)
+.include fet_core.inc
+.control
+set wr_singlescale
+set wr_vecnames
+tran 0.5u 6m 0.9m 0.5u
+linearize v(cv)
+wrdata ref/fet_attack_fast.txt v(cv)
+alterparam att = 0
+reset
+tran 0.5u 6m 0.9m 0.5u
+linearize v(cv)
+wrdata ref/fet_attack_slow.txt v(cv)
+.endc
+.end

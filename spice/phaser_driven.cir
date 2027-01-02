@@ -1,0 +1,20 @@
+* The phaser at the most its manual recommends, -10 dBm (0.346 V peak): on the resonance with full feedback, at 4 kHz with the
+* sweep at its low end, where the least current has to move the capacitors, and two tones while the sweep runs up through its range.
+.param balls = 1
+.param r50 = 3845
+.include phaser_chain.inc
+Vin in 0 sin(0 0.346 1200)
+Vsw sweep v45 0
+.control
+set wr_singlescale
+set wr_vecnames
+tran 20u 60m 40m 2u
+linearize v(out)
+wrdata ref/phaser_driven_peak.txt v(out)
+alter @Vin[sin] = [ 0 0.346 4000 ]
+alter Vsw dc = 0.035
+tran 20u 60m 40m 2u
+linearize v(out)
+wrdata ref/phaser_driven_low.txt v(out)
+.endc
+.end

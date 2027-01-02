@@ -1,0 +1,52 @@
+* The pedal driven (hm2_core.inc), into 1 M: volts at OUTPUT for the first 0.1 s from rest. Input: one sine, or two a
+* major third apart, or a square with edges of some 7 us (the hyperbolic tangent of 400 times the sine).
+*   ref/hm2_mild.txt    DIST at zero, 220 Hz of 0.1 V
+*   ref/hm2_half.txt    DIST at half, 220 Hz of 0.1 V
+*   ref/hm2_hot.txt     DIST full, 110 Hz of 0.5 V
+*   ref/hm2_quiet.txt   DIST full, 1 kHz of 1 mV: the pair of germanium diodes at work
+*   ref/hm2_chord.txt   DIST at 0.8, L 0.8, H 0.7, LEVEL 0.8, 220 and 277 Hz of 0.15 V each
+*   ref/hm2_all.txt     every knob full, 82 Hz of 0.2 V: how the pedal is famously set, the last op-amp in its limits
+*   ref/hm2_square.txt  DIST full, H full, 200 Hz square of 10 mV: the factory's second waveform
+*   ref/hm2_high.txt    DIST full, 5 kHz of 0.1 V
+.param dist = 0.5
+.param low = 0.5
+.param high = 0.5
+.param level = 1
+.param rload = 1Meg
+.param a1 = 0.1
+.param f1 = 220
+.param a2 = 0
+.param steep = 0
+.include hm2_core.inc
+Bin in 0 V = {a1} * ({steep} > 0 ? tanh({steep} * sin(6.283185307179586 * {f1} * time)) : sin(6.283185307179586 * {f1} * time)) + {a2} * sin(6.283185307179586 * 277 * time)
+.options reltol=1e-5 abstol=1e-13 vntol=1e-8
+.control
+set wr_singlescale
+set wr_vecnames
+foreach case mild:0:0.5:0.5:1:0.1:220:0:0 half:0.5:0.5:0.5:1:0.1:220:0:0 hot:1:0.5:0.5:1:0.5:110:0:0 quiet:1:0.5:0.5:1:1m:1000:0:0 chord:0.8:0.8:0.7:0.8:0.15:220:0.15:0 all:1:1:1:1:0.2:82:0:0 square:1:0.5:1:1:10m:200:0:400 high:1:0.5:0.5:1:0.1:5000:0:0
+  set name = `echo $case | cut -d: -f1`
+  set d = `echo $case | cut -d: -f2`
+  set l = `echo $case | cut -d: -f3`
+  set h = `echo $case | cut -d: -f4`
+  set v = `echo $case | cut -d: -f5`
+  set a = `echo $case | cut -d: -f6`
+  set f = `echo $case | cut -d: -f7`
+  set b = `echo $case | cut -d: -f8`
+  set s = `echo $case | cut -d: -f9`
+  alterparam dist = $d
+  alterparam low = $l
+  alterparam high = $h
+  alterparam level = $v
+  alterparam a1 = $a
+  alterparam f1 = $f
+  alterparam a2 = $b
+  alterparam steep = $s
+  reset
+  tran 20.833333333333u 0.1 0 2u
+  linearize v(out)
+  let volts = v(out)
+  wrdata ref/hm2_{$name}.txt volts
+  destroy all
+end
+.endc
+.end

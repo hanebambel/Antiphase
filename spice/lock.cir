@@ -1,0 +1,31 @@
+* The second oscillator's core with LOCK on, after the maker's drawing B2590-1A (11/78), parts ideal: a capacitor that is charged
+* and discharged by the same current, and a comparator whose upper threshold the first oscillator's square pulls at through 39 k
+* and 82 k: 4.62 V by itself, 4.44 V while the square is up, 4.82 V while it is down. Free, it would run `cents` beside 1 kHz.
+* Writes ref/lock.txt: cents, then two rises of the triangle in a row after 50 ms, and the period, in microseconds. The two stay unlike.
+.param f0=1000 cents=25 f={f0*2**(cents/1200)} amps={2*4.62*f*1n}
+Vp p 0 PULSE(0 5 0.13m 20n 20n {0.5/f0} {1/f0})
+Cq tri 0 1n ic=1.0
+Bi 0 tri I={amps}*(V(q)-2.5)/2.5
+Bth th 0 V=V(q)>2.5 ? (4.82-0.38*V(p)/5) : 0
+Bq qq 0 V=2.5+2.5*tanh(2000*(V(th)-V(tri)))
+Rq qq q 1k
+Cqq q 0 20p ic=5
+.options reltol=1e-6 method=gear
+.control
+echo "* cents, rise, next rise, period" > ref/lock.txt
+foreach c -50 -25 25 50
+  alterparam cents=$c
+  reset
+  tran 200n 56m 0 200n uic
+  meas tran up1 when v(q)=2.5 td=50m rise=1
+  meas tran down1 when v(q)=2.5 td=$&up1 fall=1
+  meas tran up2 when v(q)=2.5 td=$&down1 rise=1
+  meas tran down2 when v(q)=2.5 td=$&up2 fall=1
+  let one = (down1-up1)*1e6
+  let two = (down2-up2)*1e6
+  let round = (down2-down1)*1e6
+  echo "$c $&one $&two $&round" >> ref/lock.txt
+end
+quit
+.endc
+.end

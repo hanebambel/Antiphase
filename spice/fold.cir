@@ -1,0 +1,32 @@
+* The folding oscillator (fold_core.inc): the peak of its limiter's output for three currents at three pitches, and of what
+* its folder is given over TIMBRE, symmetrical and not. Writes ref/fold.txt: which (0 limiter, 1 timbre), then two settings, then volts.
+.include fold_core.inc
+.options reltol=1e-5
+.control
+echo "* which a b volts" > ref/fold.txt
+foreach hz 100 1000 4000
+  foreach ua 1 2 3
+    alterparam f = $hz
+    alterparam amps = {$ua}u
+    reset
+    tran 1u 50m 40m 1u
+    meas tran top max v(o31)
+    echo "0 $hz $ua $&top" >> ref/fold.txt
+  end
+end
+foreach turn 0 0.1 0.25 0.5 0.75 1
+  alterparam f = 100
+  alterparam timbre = $turn
+  alterparam sym = 0
+  reset
+  tran 1u 50m 40m 1u
+  meas tran top max v(fold)
+  meas tran bottom min v(fold)
+  let swing = (top-bottom)/2
+  let middle = (top+bottom)/2
+  echo "1 $turn 0 $&swing" >> ref/fold.txt
+  echo "2 $turn 0 $&middle" >> ref/fold.txt
+end
+quit
+.endc
+.end

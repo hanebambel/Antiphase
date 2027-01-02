@@ -1,0 +1,15 @@
+* Two tones through the phaser, 0.2 V each, while the sweep runs through its whole range in 60 ms, with the feedback well up.
+.param balls = 0.97
+.param r50 = 3845
+.include phaser_chain.inc
+Vin1 in a sin(0 0.2 220)
+Vin2 a 0 sin(0 0.2 1870)
+Vsw sweep v45 pwl(0 0.035 60m -0.035)
+.control
+set wr_singlescale
+set wr_vecnames
+tran 20u 60m 0 2u
+linearize v(out)
+wrdata ref/phaser_sweep.txt v(out)
+.endc
+.end

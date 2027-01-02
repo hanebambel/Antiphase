@@ -20,14 +20,20 @@ inline constexpr double freeOctaves = 1.585, freeSpan = 2.64;   // DERIVED  osci
 inline constexpr double wanderCents = 0.8, wanderSeconds = 5.0;   // ASSUMED  each oscillator's own; PRINTED is only "better than 0.25 %", 4 cents
 
 // A wave is two straight pieces over a period: from a to b up to the bend, from c to d after it, in volts, and the ohms
-// it comes through. Pitches start at the core's reset.
-struct Wave { double a, b, c, d, bend, ohms; };
+// it comes through. Pitches start at the core's reset. One is bent: `bow` times what `bowed` gives is added.
+struct Wave { double a, b, c, d, bend, ohms, bow = 0.0; };
+// BORROWED  how far a recorded saw is off a straight line over its period, which it starts at -0.9014 and ends at 0.9614.
+// Not this instrument's, whose saw is straight, but a much later one's by the same maker: fitted to the curve in figure 1 of
+// Pekonen and others, "Discrete-time modelling of the Moog sawtooth oscillator waveform", EURASIP J. Adv. Signal Process. 2011, 785103.
+inline constexpr double bow[4] = { -5.3059, 19.495, -21.5477, 9.2137 }, bowStart = 0.9014, bowEnd = 0.9614;
+inline constexpr double bowed (double x) { return x * (1.0 - x) * (bow[0] + x * (bow[1] + x * (bow[2] + x * bow[3]))); }
+inline constexpr double bowCorner = 2.0 * bow[0] + bow[1] + bow[2] + bow[3];   // its slope after the reset less that before
 inline constexpr double tip = 0.18;                  // DERIVED  the triangle's step at the reset, volts of its 3.5
 inline constexpr double turn = 0.515;                // DERIVED  where the triangle turns
 inline constexpr Wave triangle { 1.75, -1.75, -1.75, 1.75 - tip, turn, 0.0 };   // PRINTED  level (its resistors would give 1 dB more)
 inline constexpr Wave saw { 1.75, 0.0, 0.0, -1.75, 0.5, 700.0 };                 // PRINTED  level; it falls
 inline constexpr double sawAtTurn = 1.75 * (1.0 - 2.0 * turn), t = 0.827, s = 0.173;   // DERIVED  10 k from the triangle, 47 k from the saw
-inline constexpr Wave waves[7] = {
+inline constexpr Wave waves[8] = {
     triangle,
     { t * triangle.a + s * saw.a, t * triangle.b + s * sawAtTurn, t * triangle.c + s * sawAtTurn, t * triangle.d + s * saw.d, turn, 8.3e3 },
     saw,
@@ -35,7 +41,9 @@ inline constexpr Wave waves[7] = {
     { 0.0, 0.0, -3.46, -3.46, 1.0 - 0.275, 1.77e3 },
     { 0.0, 0.0, -3.46, -3.46, 1.0 - 0.135, 1.77e3 },
     { -1.99, 0.11, 0.11, 2.21, 0.5, 5.5e3 },           // DERIVED  the third's rising ramp
+    { saw.a * bowStart, 0.5 * saw.a * (bowStart - bowEnd), 0.5 * saw.a * (bowStart - bowEnd), saw.d * bowEnd, 0.5, saw.ohms, saw.d },   // the bent saw: it falls too, as high as the other
 };
+inline constexpr int position (int oscillator, int knob) { return knob == 6 ? 7 : oscillator == 2 && knob == 1 ? 6 : knob; }   // where a knob's wave stands above
 inline constexpr double glitchSeconds = 5.0e-6;      // PRINTED  10 k and 500 pF behind the triangle
 
 inline constexpr double mixPot = 25.0e3, oscOhms = 33.0e3, noiseOhms = 11.0e3;   // PRINTED
@@ -241,6 +249,7 @@ private:
     static constexpr double pi = 3.14159265358979323846;
     static constexpr double fullScale = 0.0537;   // ASSUMED  one oscillator as loud as the other models' one
 
+public:
     struct Oscillator
     {
         double phase = 0.0, hz = 0.0, wander = 0.0, out = 0.0, pending = 0.0, smooth = 0.0;
@@ -263,18 +272,21 @@ private:
             if (to >= 1.0)
             {
                 to -= 1.0;
-                corner (to / step, w.a - w.d, (first - second) * step);
+                corner (to / step, w.a - w.d, (first - second + w.bow * mono::bowCorner) * step);
                 if (to >= w.bend)
                     corner ((to - w.bend) / step, w.c - w.b, (second - first) * step);
             }
             phase = to;
             const double raw = pending + early;
             pending = (to < w.bend ? w.a + first * to : w.c + second * (to - w.bend)) + late;
+            if (w.bow != 0.0)
+                pending += w.bow * mono::bowed (to);
             smooth += soft * (raw - smooth);
             return out = smooth;
         }
     };
 
+private:
     struct Contour
     {
         double trip, floor;                       // volts on its capacitor where the attack ends, and that no sustain goes under. DERIVED
@@ -282,7 +294,7 @@ private:
         bool rising = false;
     };
 
-    const mono::Wave& wave (int i) const { return mono::waves[i == 2 && params.oscWave[2] == 1 ? 6 : params.oscWave[i]]; }
+    const mono::Wave& wave (int i) const { return mono::waves[mono::position (i, params.oscWave[i])]; }
     double coef (double seconds) const { return 1.0 - std::exp (-1.0 / (seconds * rate)); }
     double random() { return dice(); }
 

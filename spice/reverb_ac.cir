@@ -1,0 +1,99 @@
+* The reverb's analogue paths, amplifiers ideal: its low-pass (three alike), the way from the input into the converter and
+* the way from the fifteen summed taps back into it, feedback control right up. With both tone controls flat, and right down.
+.param rlow = 1m
+.param rhigh = 1m
+
+.subckt lowpass in out
+R101 in 1 25.5k
+R103 1 2 23.2k
+R111 2 3 24.3k
+R112 3 4 12.4k
+C107 4 0 1000p
+X1 1 fdnr rs=11.3k rb=4.22k
+X2 2 fdnr rs=20.0k rb=5.90k
+X3 3 fdnr rs=4.32k rb=4.02k
+E1 out 0 4 0 1
+.ends
+
+.subckt fdnr top rs=1k rb=1k
+Rs top a {rs}
+Ca a b 1000p
+Ra b c 10.0k
+Rb c d {rb}
+Rc d e 10.0k
+Ce e 0 1000p
+E1 d 0 a c 1e6
+E2 b 0 e c 1e6
+.ends
+
+* On its own
+Vlp lp 0 0
+X0 lp lpout lowpass
+
+* In: the lift at the top, for what the sampling takes away there
+Vin in 0 0
+R29 in p1 57.6k
+R30 p1 p2 57.6k
+C26 p1 pre 1000p
+C25 p2 0 120p
+E3 pre 0 p2 0 1
+
+* Back: the taps' sum behind its coupling capacitor
+Vtap tap 0 0
+R0 tap t1 100
+C11 t1 t2 4.7u
+C24 t2 t3 0.047u
+R23 t2 t3 12k
+R24 t3 0 12k
+E4 t4 0 t3 0 1
+R27 t4 t5 39k
+R28 t5 t6 510
+C27 t6 0 1000p
+E5 t7 0 t5 0 1
+C29 t7 t8 4.7u
+RV9 t8 0 50k
+
+* Both into the mixer, through the low-pass, twice the size, the two tone controls, and into the converter
+R1 pre m 47k
+R25 t8 m 12.4k
+Rf m mix 23.5k
+E6 mix 0 0 m 1e6
+X4 mix lp1 lowpass
+R2 lp1 n 23.5k
+R3 n twice 47k
+E7 twice 0 0 n 1e6
+RV2 twice l1 {rlow}
+C6 twice l1 0.047u
+R8 l1 0 24k
+E8 l2 0 l1 0 1
+RV3 l2 h1 {rhigh}
+R9 h1 h2 100
+R10 h2 h3 100
+C7 h3 0 1200p
+E9 h4 0 h2 0 1
+R11 h4 h5 100
+C9 h5 ain 4.7u
+R13 ain 0 10k
+
+.control
+set wr_singlescale
+set wr_vecnames
+alter @Vlp[acmag] = 1
+ac dec 60 10 20k
+wrdata ref/reverb_lowpass.txt vm(lpout)
+alter @Vlp[acmag] = 0
+alter @Vin[acmag] = 1
+ac dec 60 10 20k
+wrdata ref/reverb_in.txt vm(ain)
+alter @Vin[acmag] = 0
+alter @Vtap[acmag] = 1
+ac dec 60 10 20k
+wrdata ref/reverb_back.txt vm(ain)
+alterparam rlow = 50k
+alterparam rhigh = 50k
+reset
+alter @Vtap[acmag] = 1
+ac dec 60 10 20k
+wrdata ref/reverb_back_down.txt vm(ain)
+.endc
+.end

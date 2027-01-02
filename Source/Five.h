@@ -250,6 +250,7 @@ private:
     static constexpr double pi = 3.14159265358979323846, vt = 0.02585;
     static constexpr double inputVolts = 330.0 / 150.33e3;   // PRINTED  150 k into 330 ohms at every amplifier's input
 
+public:
     // Phase 0 is where the saw falls: from there it climbs from 0 to 10 V, the triangle from -5 to 5 and back, and the pulse is high until
     // the saw reaches the width. In a sample the waves can bend, fall, be reset by the other oscillator and cross the width, in
     // any order, and the width moves meanwhile. Each of those is taken where it falls between the samples and spread over two
@@ -264,6 +265,16 @@ private:
         void next (double step, bool saw, bool triangle, bool pulse, double widthNow, double resetAt)
         {
             const double climb = saw ? 10.0 : 0.0, swing = triangle ? 20.0 : 0.0, high = pulse ? five::pulseVolts : 0.0;
+            // Mostly nothing happens within a sample: no corner, no reset, the width not crossed. Then there is nothing to spread.
+            // What comes within a rounding of happening is left to the long way, so that both always agree.
+            constexpr double near = 1.0e-9;
+            if (const double to = phase + step; resetAt < 0.0 && (phase < 0.5 ? 0.5 : 1.0) - to > near && (up ? widthNow - to : to - widthNow) > near)
+            {
+                phase = to, wrapped = -1.0, width = widthNow, ramp = pending[0], rest = pending[1];
+                pending[0] = climb * phase;
+                pending[1] = swing * (phase < 0.5 ? phase - 0.25 : 0.75 - phase) + (up ? high : 0.0);
+                return;
+            }
             double early[2] {}, late[2] {}, at = 0.0;
             const auto corner = [&] (int which, double jump, double slope)   // `slope`: by how much a sample's rise changes
             {
@@ -328,6 +339,7 @@ private:
         double pending[2] {};
     };
 
+private:
     struct Contour
     {
         double volts = 0.0, top = five::peak, up = 1.0, down = 1.0, off = 1.0, sustain = 0.0;
@@ -367,23 +379,7 @@ private:
 
     static void start (Voice& v) { v.key = v.gate = v.contour.rising = v.loud.rising = true; }
 
-    // A key that comes back gets its own voice again; otherwise they take turns, and with all five sounding the one struck longest ago goes.
-    void deal (int note)
-    {
-        int best = -1;
-        for (int i = 0; i < voices && best < 0; ++i)
-            if (voice[i].note == note)
-                best = i;
-        for (int i = 1; i <= voices && best < 0; ++i)
-            if (! voice[(turn + i) % voices].gate)
-                best = (turn + i) % voices;
-        if (best < 0)
-            best = (int) (std::min_element (std::begin (voice), std::end (voice), [] (const Voice& a, const Voice& b) { return a.pressed < b.pressed; }) - voice);
-        turn = best;
-        voice[best].note = note;
-        voice[best].pressed = clock++;
-        start (voice[best]);
-    }
+    void deal (int note) { start (voice[dealt (voice, turn, clock, note)]); }
 
     // Unison: all of them on the lowest key, started again only when there was none down before.
     void together()

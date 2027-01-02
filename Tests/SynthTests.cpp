@@ -3,11 +3,16 @@
 
 // The instrument: every law of its voice against the figure it comes from.
 #include "../Source/Five.h"
+#include "../Source/Fold.h"
+#include "../Source/Gated.h"
+#include "../Source/LowpassGate.h"
 #include "../Source/Mono.h"
+#include "../Source/Pair.h"
 #include "../Source/Semi.h"
 #include "../Source/Synth.h"
 #include <fstream>
 #include <sstream>
+#include <array>
 #include <complex>
 #include <cstdio>
 #include <iostream>
@@ -764,18 +769,18 @@ static void testMonoPitch()
     CHECK (most < 4.33 && apart > 0.3);
 }
 
-// The six waves behind the mixer, one at a time.
+// The waves behind the mixer, one at a time.
 static void testMonoWaves()
 {
     const double hz = 110.0;
-    double level[7];
-    for (int wave = 0; wave < 7; ++wave)
+    double level[8], straight = 0.0, plain[8] = {};
+    for (int wave = 0; wave < 8; ++wave)
     {
         auto p = bench();
         const bool third = wave == 6;   // its second position is a ramp the other way
         p.osc1Level = third ? 0.0 : 1.0;
         p.osc3Level = third ? 1.0 : 0.0;
-        p.oscWave[0] = third ? 0 : wave;
+        p.oscWave[0] = third ? 0 : wave == 7 ? 6 : wave;
         p.oscWave[2] = 1;
         auto m = ready (p, 45);
         run (m, 0.05, [] { return 0.0; });
@@ -792,6 +797,19 @@ static void testMonoWaves()
         if (wave == 3) CHECK (std::abs (low - 0.486) < 0.01);
         if (wave == 4) CHECK (std::abs (low - 0.275) < 0.015);
         if (wave == 5) CHECK (std::abs (low - 0.135) < 0.015);
+        // The bent saw, as recorded: its overtones against its first, each beside a straight saw's.
+        if (wave == 7)
+        {
+            const double recorded[8] = { -1.76, -2.52, -2.95, -3.10, -3.34, -3.31, -3.02, -2.92 };
+            for (int k = 2; k < 10; ++k)
+                CHECK (std::abs (dB (tone (x, k * hz) / h1 / plain[k - 2]) - recorded[k - 2]) < 0.35);
+            CHECK (std::abs (dB (span (x) / straight)) < 0.1);
+        }
+        if (wave == 2)
+        {
+            straight = span (x);
+            for (int k = 2; k < 10; ++k) plain[k - 2] = tone (x, k * hz) / h1;
+        }
         // Which way the ramps go: down on the first two, up on the third.
         if (wave == 2 || third)
         {
@@ -804,7 +822,7 @@ static void testMonoWaves()
     CHECK (std::abs (dB (level[0] / level[2]) - 0.0) < 0.6);   // -0.2 there
 
     // Folded overtones: those that this rate throws back below 20 kHz lie well under the note, for a high ramp and a pulse.
-    for (int wave : { 0, 2, 5 })
+    for (int wave : { 0, 2, 5, 6 })
     {
         auto p = bench();
         p.oscWave[0] = wave;
@@ -1338,6 +1356,34 @@ static void testFiveWaves()
         CHECK (tone (x, s.oscillatorHz (0, 1)) > 30.0 * tone (x, 1.5 * s.oscillatorHz (0, 1)));
         CHECK (std::abs (cents (s.oscillatorHz (0, 1), 220.0)) < 2.0);
     }
+}
+
+// Where nothing happens within a sample it takes a short way. A reset that never comes (at 2) makes it take the long one: the same, to the bit.
+// (Through one function: inlined twice, the compiler may round the two differently.)
+[[gnu::noinline]] static void stepFive (Five::Oscillator& o, double step, int wave, double width, double reset)
+{
+    o.next (step, wave & 1, wave & 2, wave & 4, width, reset);
+}
+static void testFiveShort()
+{
+    WhiteNoise dice;
+    Five::Oscillator a, b;
+    bool same = true;
+    double step = 0.001, width = 0.5;
+    int wave = 7;
+    for (int i = 0; i < 3000000; ++i)
+    {
+        if (i % 1000 == 0)
+            step = std::exp2 (-7.0 + 3.4 * dice()), wave = (i / 1000) % 8;
+        width = std::clamp (width + 0.003 * dice(), -0.02, 1.02);
+        const double reset = i % 777 == 0 ? 0.25 * (dice() + 2.0) : -1.0;
+        stepFive (a, step, wave, width, reset);
+        stepFive (b, step, wave, width, reset < 0.0 ? 2.0 : reset);
+        // Each by itself: the compiler may sum the difference of two differences in another order, and that rounds.
+        for (const double by : { a.ramp - b.ramp, a.rest - b.rest, a.phase - b.phase, a.wrapped - b.wrapped })
+            same = same && ! (std::abs (by) > 0.0);
+    }
+    CHECK (same);
 }
 
 static void testFiveMod()
@@ -2068,13 +2114,694 @@ static void testSemiOutput()
     CHECK (std::isfinite (peak) && peak > 1.0 && peak < 14.0);
 }
 
+// The strength of each tone in `x`, whose length is a whole number of rounds: bin 0 is what stands still.
+static std::vector<double> tones (const std::vector<double>& x, size_t upTo)
+{
+    std::vector<double> y;
+    for (size_t k = 0; k <= upTo; ++k)
+    {
+        const double a = 2.0 * 3.14159265358979323846 * (double) k / (double) x.size(), turn = 2.0 * std::cos (a);
+        double s = 0.0, was = 0.0;
+        for (double v : x) { const double next = v + turn * s - was; was = s, s = next; }
+        y.push_back (2.0 * std::sqrt (std::max (0.0, s * s + was * was - turn * s * was)) / (double) x.size());
+    }
+    return y;
+}
+
+// The folding oscillator against its circuit: what it does to a voltage, its limiter and TIMBRE against ngspice, what its knobs do.
+static void testFold()
+{
+    // The five cells from their resistors: an inverting stage on 6 V, 100 k back, and nothing out of it until it has come to the end.
+    struct Cell { double in, out, way; };
+    static constexpr Cell cells[5] { { 10e3, 100e3, 1 }, { 49.9e3, 43.2e3, 1 }, { 91e3, 56e3, 1 }, { 30e3, 68e3, -1 }, { 68e3, 33e3, -1 } };
+    const auto circuit = [] (double v)
+    {
+        double amps = -v / 240e3;
+        for (const auto& c : cells)
+        {
+            const double end = v > 0.0 ? -6.0 : 6.0, node = (v / c.in + end / 100e3) / (1.0 / c.in + 1.0 / 100e3 + 1.0 / c.out);
+            if (node * v > 0.0) amps += c.way * node / c.out;
+        }
+        return amps;
+    };
+    double most = 0.0, off = 0.0, steep = 0.0;
+    for (int i = -9000; i <= 9000; ++i)
+    {
+        const double v = 0.001 * i + 0.00037;
+        most = std::max (most, std::abs (circuit (v))), off = std::max (off, std::abs (FoldOscillator::folded (v) - circuit (v)));
+        steep = std::max (steep, std::abs ((FoldOscillator::area (v + 1.0e-4) - FoldOscillator::area (v)) / 1.0e-4 - 0.5 * (circuit (v) + circuit (v + 1.0e-4))));
+    }
+    std::printf ("folder: %.3f uA at most, off by %.1e of it, its area by %.1e\n", 1.0e6 * most, off / most, steep / most);
+    CHECK (off < 1.0e-3 * most && steep < 1.0e-3 * most);
+    std::vector<double> corners;
+    for (int i = 1; i < 9000; ++i)
+    {
+        const auto f = [&] (int n) { return FoldOscillator::folded (0.001 * (i + n)); };
+        if (std::abs (f (1) - 2.0 * f (0) + f (-1)) > 1.0e-10 && (corners.empty() || 0.001 * i - corners.back() > 0.01)) corners.push_back (0.001 * i);
+    }
+    CHECK (corners.size() == 5);
+    for (size_t i = 0; i < std::min<size_t> (5, corners.size()); ++i) CHECK (std::abs (corners[i] - std::array { 0.60, 1.80, 2.994, 4.08, 5.46 }[i]) < 0.01);
+
+    // ngspice's run of the circuit (spice/fold.cir): how high a steady current comes out of the limiter, and what the folder is given over TIMBRE.
+    std::ifstream file (std::string (ANTIPHASE_SPICE_REF) + "/fold.txt");
+    int rows = 0;
+    for (std::string line; std::getline (file, line);)
+    {
+        if (line[0] == '*') continue;
+        std::istringstream in (line);
+        double which, x, y, volts;
+        in >> which >> x >> y >> volts;
+        ++rows;
+        if (which == 0.0)
+        {
+            FoldOscillator o;
+            double peak = 0.0;
+            for (int i = 0; i < 20000; ++i) { const double v = o.stop (y * 1.0e-6 * std::sin (6.283185307179586 * x * i / rate), 1.0 / rate); if (i > 10000) peak = std::max (peak, std::abs (v)); }
+            if (std::abs (peak / volts - 1.0) > 0.02) std::printf ("limiter at %.0f Hz, %.0f uA: %.3f V, not %.3f\n", x, y, peak, volts);
+            CHECK (std::abs (peak / volts - 1.0) < 0.02);
+        }
+        else
+        {
+            const double here = which == 1.0 ? FoldOscillator::drive (x) : FoldOscillator::shift (x, 0.0);
+            std::printf ("TIMBRE %.2f, %s: %.3f V, ngspice %.3f\n", x, which == 1.0 ? "drive" : "offset", here, volts);
+            CHECK (std::abs (here - volts) < 0.08);
+        }
+    }
+    CHECK (rows == 21);
+
+    // SYMMETRY in the folder by itself: even ones at one end, odd ones only at the other.
+    for (double symmetry : { 0.0, 1.0 })
+    {
+        std::vector<double> x;
+        for (int i = 0; i < 8192; ++i) x.push_back (FoldOscillator::folded (FoldOscillator::drive (0.5) * std::sin (6.283185307179586 * i / 8192.0) + FoldOscillator::shift (0.5, symmetry)));
+        const auto h = tones (x, 40);
+        double even = 0.0, odd = 0.0;
+        for (size_t k = 1; k <= 40; ++k) (k % 2 == 0 ? even : odd) = std::max (k % 2 == 0 ? even : odd, h[k]);
+        std::printf ("folder, SYMMETRY %.0f: odd ones %.1f dB against the even ones\n", symmetry, dB (odd / even));
+        CHECK (symmetry < 0.5 ? dB (odd / even) < -20.0 : dB (odd / even) > 80.0);
+    }
+
+    // What stands still in the folded current never gets to the limiter, from the first round on. So high that the limiter rests.
+    for (double symmetry : { 0.0, 0.4 }) for (double timbre : { 0.2, 0.5, 0.9 })
+    {
+        FoldOscillator o;
+        double sum = 0.0, peak = 0.0;
+        for (int i = 0; i < 20 * 48; ++i) { o.next (0, 1.0 / 48.0, 1.0 / rate, timbre, symmetry, 1.0); if (i >= 10 * 48) sum += o.folder / 480.0, peak = std::max (peak, std::abs (o.folder)); }
+        if (std::abs (sum) > 0.1 * peak) std::printf ("TIMBRE %.1f, SYMMETRY %.1f: %.2f V of %.2f stand still\n", timbre, symmetry, sum, peak);
+        CHECK (std::abs (sum) < 0.1 * peak);
+    }
+
+    // The whole wave: ten rounds of it once it has settled.
+    const auto wave = [] (int which, double hz, double timbre, double symmetry, double order)
+    {
+        FoldOscillator o;
+        std::vector<double> x;
+        const int round = (int) std::lround (rate / hz);
+        for (int i = 0; i < 60 * round; ++i) { const double y = o.next (which, 1.0 / round, 1.0 / rate, timbre, symmetry, order); if (i >= 50 * round) x.push_back (y); }
+        return x;
+    };
+    const auto rest = [] (const std::vector<double>& x) { const auto h = tones (x, 400); double all = 0.0; for (size_t k = 20; k <= 400; k += 10) all += h[k] * h[k]; return dB (std::sqrt (all) / h[10]); };   // over the note itself
+    CHECK (rest (wave (1, 200.0, 0.5, 0.5, 0.5)) < -100.0);
+    for (double order : { 0.0, 0.5, 1.0 }) for (double symmetry : { 0.0, 1.0 })
+    {
+        const double quiet = rest (wave (0, 200.0, 0.0, symmetry, order)), full = rest (wave (0, 200.0, 1.0, symmetry, order));
+        std::printf ("ORDER %.1f, SYMMETRY %.0f: what is not the note %.1f dB, TIMBRE right up %+.1f dB\n", order, symmetry, quiet, full);
+        CHECK (quiet < -30.0 && full > -3.0);
+    }
+    // TIMBRE down: both ways the plain sine, in step and as high as each other, whatever the note.
+    for (double hz : { 100.0, 1000.0, 4000.0 })
+    {
+        const auto a = wave (0, hz, 0.0, 0.5, 0.0), b = wave (0, hz, 0.0, 0.5, 1.0);
+        double far = 0.0, high = 0.0;
+        for (size_t i = 0; i < a.size(); ++i) far = std::max (far, std::abs (a[i] - b[i])), high = std::max (high, std::abs (a[i]));
+        std::printf ("TIMBRE 0 at %.0f Hz: %.3f high, the two ways %.3f apart\n", hz, high, far);
+        CHECK (far < 0.2 * high);   // the folder's amplifier rolls off at 10 kHz and turns the top of it a little
+    }
+    // ORDER goes from the lower tones to the higher ones, in low notes: the folder's own low-pass is at 1.33 kHz. TIMBRE brings more.
+    const auto weight = [&] (double timbre, double symmetry, double order) { const auto h = tones (wave (0, 100.0, timbre, symmetry, order), 160); double up = 0.0, all = 0.0; for (size_t k = 10; k <= 160; k += 10) up += h[k] * h[k] * (double) k / 10.0, all += h[k] * h[k]; return up / all; };
+    for (double symmetry : { 0.0, 0.5, 1.0 }) CHECK (weight (1.0, symmetry, 1.0) > 1.3 * weight (1.0, symmetry, 0.0) && weight (1.0, symmetry, 1.0) > weight (0.5, symmetry, 1.0) && weight (0.5, symmetry, 1.0) > weight (0.1, symmetry, 1.0));
+    // ORDER's pair of transistors is through over the middle 82 % of the knob.
+    const auto same = [&] (double a, double b) { return wave (0, 200.0, 0.7, 0.5, a) == wave (0, 200.0, 0.7, 0.5, b); };
+    CHECK (same (0.0, 0.09) && same (0.91, 1.0) && ! same (0.0, 0.11) && ! same (0.89, 1.0));
+    // The low way: the plain sine while the lamp is dark, for a sixth of TIMBRE. Right up, with SYMMETRY right up, its lowest point is
+    // the triangle's tip worked out by hand from the drawn resistors: the ramp at -3.26 V, 344 uS, 88 % of it let in, -1.90 V mixed, 12/22 more.
+    const auto lowest = [] (double timbre) { FoldOscillator o; double least = 0.0; for (int i = 0; i < 30000; ++i) o.next (0, 20.0 / rate, 1.0 / rate, timbre, 1.0, 0.0), least = std::min (least, o.low); return least; };
+    std::printf ("the low way, lowest: %.3f V dark, %.3f just lit, %.3f right up\n", lowest (0.165), lowest (0.3), lowest (1.0));
+    CHECK (std::abs (lowest (0.165) + 2.04) < 1.0e-3 && std::abs (lowest (0.3) + 2.04) > 0.02 && std::abs (lowest (1.0) / -4.048 - 1.0) < 0.01);
+
+    // Anything at every sample.
+    WhiteNoise dice;
+    const auto any = [&] { return std::clamp (0.5 + 0.35 * dice(), 0.0, 1.0); };
+    FoldOscillator o;
+    double peak = 0.0;
+    for (int i = 0; i < 400000; ++i)
+    {
+        const double turn = any(), seconds = any();
+        if (i % 1000 == 0 && any() > 0.5) o.rest();
+        const double y = o.next (i / 50000 % 3, i % 20000 < 10000 ? 1.0e-9 + 0.45 * turn * turn * turn : 1.0e-9, 1.0 / (seconds < 0.5 ? 176400.0 : 768000.0), any(), any(), any());
+        peak = std::isfinite (y) ? std::max (peak, std::abs (y)) : 1.0e9;
+    }
+    std::printf ("everything at random: %.2f at most\n", peak);
+    CHECK (peak < 2.5);
+}
+
+// Tones that are not in the note, under 20 kHz, against the note's own.
+static void testFalse()
+{
+    const auto loudest = [] (int which, double hz, double timbre, double symmetry, double order, bool folderOnly)
+    {
+        const size_t n = 16384;
+        size_t k = (size_t) std::lround (hz / rate * (double) n);
+        k += k % 2 == 0;
+        FoldOscillator o;
+        std::vector<double> x;
+        for (size_t i = 0; i < 25 * n; ++i) { const double y = o.next (which, (double) k / (double) n, 1.0 / rate, timbre, symmetry, order); if (i >= 24 * n)   // its capacitor takes two seconds to come to rest
+                x.push_back (folderOnly ? o.folder : y); }
+        const auto h = tones (x, (size_t) (20000.0 / rate * (double) n));
+        double own = 0.0, wrong = 0.0;
+        for (size_t i = 1; i < h.size(); ++i) if (i % k == 0) own += h[i] * h[i]; else wrong = std::max (wrong, h[i]);
+        return dB (wrong / std::sqrt (own));
+    };
+    struct Note { double hz, folder, all; };
+    for (auto [hz, folder, all] : { Note { 523.0, -102.0, -86.0 }, { 2093.0, -81.0, -69.0 }, { 4186.0, -72.0, -54.0 } })
+    {
+        double a = -999.0;
+        for (double symmetry : { 0.0, 0.5, 1.0 }) a = std::max (a, loudest (0, hz, 1.0, symmetry, 1.0, true));
+        const double low = loudest (0, hz, 1.0, 0.0, 0.0, false), odd = loudest (0, hz, 1.0, 1.0, 0.0, false), square = loudest (2, hz, 0.0, 0.0, 0.0, false);
+        std::printf ("%.0f Hz: false tones in the folder %.1f dB, low path %.1f and %.1f, square %.1f\n", hz, a, low, odd, square);
+        CHECK (a < folder);
+        CHECK (std::max ({ low, odd, square }) < all);
+    }
+}
+
+// The gate, one of it and two side by side: the light against the vactrol's data sheet, points read off its chart in milliseconds and ohms.
+static void testGateLight()
+{
+    struct Point { double ms, ohms; };
+    const auto run = [] (const char* what, double from, double to, double slower, const std::vector<Point>& points)
+    {
+        LowpassGate<double> g { true };
+        g.prepare (rate);
+        g.reset (1000.0 / from);
+        double t = 0.0, worst = 0.0;
+        for (auto [ms, ohms] : points)
+        {
+            while (t < ms / (to > from ? slower : 1.0)) g.follow (1000.0 / to, slower), t += 1000.0 / rate;
+            worst = std::max (worst, std::abs (std::log2 (1000.0 / g.light / ohms)));
+        }
+        std::printf ("%s: off by %.2f octaves at most\n", what, worst);
+        CHECK (worst < 0.55);
+    };
+    const std::vector<Point> bright { { 5, 8e3 }, { 10, 20e3 }, { 15, 50e3 }, { 20, 95e3 }, { 30, 190e3 }, { 40, 285e3 }, { 60, 460e3 }, { 80, 640e3 }, { 100, 880e3 } };
+    run ("dark after 40 mA", 1.0e3, 1.0e9, 1.0, bright);
+    run ("the same, ten times slower", 1.0e3, 1.0e9, 0.1, bright);
+    run ("dark after 10 mA", 3.0e3, 1.0e9, 1.0, { { 5, 17e3 }, { 10, 45e3 }, { 15, 90e3 }, { 20, 135e3 }, { 30, 250e3 }, { 40, 350e3 }, { 60, 540e3 }, { 80, 700e3 }, { 98, 1e6 } });
+    run ("lit with 40 mA", 200e3, 1.05e3, 1.0, { { 0.5, 17e3 }, { 1, 7e3 }, { 2, 2.9e3 }, { 3, 1.75e3 }, { 4, 1.33e3 }, { 6, 1.05e3 }, { 8, 1e3 } });
+    run ("lit with 10 mA", 1.0e6, 2.96e3, 0.1, { { 0.25, 250e3 }, { 1, 48e3 }, { 2, 19e3 }, { 3, 10.5e3 }, { 4, 7e3 }, { 6, 3.9e3 }, { 8, 3e3 }, { 10, 2.6e3 } });
+}
+
+// And its circuit, the light held still, worked out with complex numbers.
+static void testGateCircuit()
+{
+    for (bool both : { false, true })
+    {
+        double off = 0.0;
+        for (double ohms : { 1.0e3, 4.7e3, 33.0e3, 200.0e3 })
+            for (double hz : { 20.0, 440.0, 1000.0, 2500.0, 5000.0 })
+            {
+                const std::complex<double> s { 0.0, 2.0 * M_PI * hz };
+                const double g = 1.0 / ohms;
+                const auto end = s * 910e-12 + 1.0 / 4.7e6 + (both ? 1.0 / 10e3 : 0.0), middle = (g + end) / g;
+                const double want = dB (std::abs ((both ? 2.0 : 1.0) * g / ((2.0 * g + s * (220e-12 + 4.7e-9)) * middle - (g + s * 4.7e-9))));
+                LowpassGate<Pair> two { both };   // the second side with half the light, to be told apart
+                LowpassGate<double> one { both };
+                two.prepare (rate), one.prepare (rate);
+                two.reset (Pair { 1000.0 * g, 500.0 * g }), one.reset (1000.0 * g);
+                std::complex<double> in, out;
+                const int n = (int) std::lround (0.1 * rate);
+                bool same = true;
+                for (int i = 0; i < 4 * n; ++i)
+                {
+                    const double x = std::sin (2.0 * M_PI * hz * i / rate), y = one.process (x);
+                    same = same && std::abs (y - two.process (Pair { x, x })[0]) < 1.0e-12;
+                    if (i < 3 * n) continue;
+                    const auto turn = std::polar (1.0, -2.0 * M_PI * hz * i / rate);
+                    in += x * turn, out += y * turn;
+                }
+                CHECK (same);
+                if (want > -60.0) off = std::max (off, std::abs (dB (std::abs (out / in)) - want));
+            }
+        std::printf ("%s: within %.3f dB of its formula up to 5 kHz\n", both ? "gate" : "low-pass", off);
+        CHECK (off < 0.1);
+    }
+}
+
+// ---- The instrument with the folder and the gate (Gated.h) ----
+
+static std::vector<double> heard (Gated& s, double seconds) { std::vector<double> out; for (int i = 0; i < (int) (seconds * rate); ++i) { double l, r; s.process (l, r); out.push_back (l); } return out; }
+static double rmsOf (const std::vector<double>& x, double from, double to) { double sum = 0.0; for (auto i = (size_t) (from * rate); i < (size_t) (to * rate); ++i) sum += x[i] * x[i]; return std::sqrt (sum / ((to - from) * rate)); }
+// Open, as a low-pass, the key for an amplifier: the oscillator as it is.
+static SynthParams open7()
+{
+    SynthParams p;
+    p.model = 6, p.cutoff = 1.0, p.lowpassOnly = true, p.attack = 0.0, p.sustain = 1.0, p.release = 0.0, p.foldWave = 1;
+    return p;
+}
+static Gated ready7 (const SynthParams& p, int note) { Gated s; s.setParams (p); s.prepare (rate); if (note >= 0) s.noteOn (note); return s; }
+
+// What INDEX does to level, timbre and pitch against ngspice's run of the three circuits (spice/modulator.cir).
+static void testIndexCircuits()
+{
+    std::ifstream file (std::string (ANTIPHASE_SPICE_REF) + "/modulator.txt");
+    int rows = 0;
+    double off[3] {};
+    for (std::string line; std::getline (file, line);)
+    {
+        if (line[0] == '*') continue;
+        std::istringstream in (line);
+        double kilohms, volts, level, held, amps;
+        in >> kilohms >> volts >> level >> held >> amps;
+        const gated::Index index { 1.0 / kilohms };
+        ++rows;
+        off[0] = std::max (off[0], std::abs (index.level (volts) - level / (-33.0 / 82.0)));
+        off[1] = std::max (off[1], std::abs (index.timbre (0.5, volts) - (1.0 - held / 5.5)));
+        off[2] = std::max (off[2], std::abs (index.pitch() / (amps / 43.3) - 1.0));
+    }
+    std::cout << "the index against ngspice, " << rows << " points: level off by " << off[0] << ", timbre by " << off[1] << ", pitch by " << 100.0 * off[2] << " %\n";
+    CHECK (rows == 25);
+    CHECK (off[0] < 0.005 && off[1] < 0.005 && off[2] < 0.005);
+
+    // Right up the sound swings evenly through nought and out on the other side: nothing is left of it as it was.
+    const gated::Index full = gated::indexAt (1.0), none = gated::indexAt (0.0);
+    CHECK (std::abs (full.level (0.0) + full.level (5.0)) < 0.02 && full.level (5.0) > 2.9 && full.level (5.0) < 3.1);
+    CHECK (std::abs (none.level (0.0) - 1.0) < 1.0e-9 && std::abs (none.timbre (0.3, 5.0) - 0.3) < 1.0e-9 && std::abs (none.pitch()) < 1.0e-9);   // and right down there is nothing
+}
+
+// The second oscillator: its range, its three waves, and how clean they are.
+static void testModulator()
+{
+    auto p = open7();
+    p.modKeys = false;
+    for (bool low : { false, true })
+        for (double turn : { -48.0, 0.0, 48.0 })
+        {
+            p.modLow = low, p.modPitch = turn;
+            auto s = ready7 (p, 60);
+            heard (s, 0.01);
+            const double wanted = 440.0 * std::exp2 (turn / 12.0 - (low ? 6.5 : 0.0));   // 27.5 Hz to 7.04 kHz, and six octaves and a tritone below
+            CHECK (std::abs (cents (s.modulatorHz (0), wanted)) < 1.5);
+        }
+    for (int wave = 0; wave < 3; ++wave)
+    {
+        gated::Modulator m;
+        std::vector<double> x;
+        const double hz = 3000.0 + 1.0 / 3.0;
+        for (int i = 0; i < (int) rate; ++i) { const double y = m.next (wave, hz / rate); if (i > 1000) x.push_back (y); }
+        const auto [lo, hi] = std::minmax_element (x.begin(), x.end());
+        double mean = 0.0, off = 0.0, stray = 0.0;
+        for (double y : x) mean += y / (double) x.size();
+        const double one = tone (x, hz);
+        for (int k = 2; k <= 7; ++k)
+        {
+            const double odd = k % 2, want = wave == 0 ? odd / (k * k) : wave == 1 ? odd / k : 1.0 / k, got = tone (x, k * hz) / one;
+            off = std::max (off, want > 0.0 ? std::abs (dB (got / want)) : got > 1.0e-3 ? 99.0 : 0.0);
+        }
+        for (double f = 550.0; f < 20000.0; f += 511.0)   // nowhere near its harmonics
+            if (std::abs (f / hz - std::round (f / hz)) > 0.1) stray = std::max (stray, tone (x, f) / one);
+        std::cout << "second oscillator, wave " << wave << ": " << *lo << " to " << *hi << ", middle " << mean << ", harmonics within " << off << " dB, between them " << dB (stray) << " dB\n";
+        CHECK (*lo > -0.02 && *hi < 1.02 && *lo < 0.02 && *hi > 0.98 && std::abs (mean - 0.5) < 0.002);
+        CHECK (off < 0.4 && dB (stray) < -100.0);
+    }
+    // The saw falls slowly and jumps up.
+    gated::Modulator m;
+    double was = m.next (2, 0.001);
+    int ups = 0;
+    for (int i = 0; i < 10000; ++i) { const double y = m.next (2, 0.001); ups += y > was; was = y; }
+    CHECK (ups > 5 && ups < 50);
+}
+
+// LOCK: up to half a semitone from a unison, or from a half or a third of the first one's pitch, the second follows it in every
+// voice, and nothing beats any more.
+static void testLock()
+{
+    struct { double semitones, ratio; } const parts[] { { 0.0, 1.0 }, { -12.0, 1.0 / 2.0 }, { -19.02, 1.0 / 3.0 } };
+    for (const auto& part : parts)
+        for (double out : { -50.0, -25.0, 25.0, 50.0 })
+        {
+            double off[2] { 0.0, 1.0e9 };   // with LOCK the worst voice, without it the best
+            for (bool lock : { false, true })
+            {
+                auto p = open7();
+                p.modPitch = part.semitones + out / 100.0, p.lock = lock;
+                auto s = ready7 (p, -1);
+                for (int note : { 45, 50, 57, 61, 69, 76 }) s.noteOn (note);
+                heard (s, 1.5);   // the last of the early and late turns, a tenth less every time, is gone
+                int turns[6] {};
+                double first[6], last[6] {}, was[6];
+                for (int v = 0; v < 6; ++v) first[v] = -1.0, was[v] = s.modulatorVolts (v);
+                for (int i = 0; i < (int) rate; ++i)
+                {
+                    double l, r;
+                    s.process (l, r);
+                    for (int v = 0; v < 6; ++v)
+                    {
+                        const double now = s.modulatorVolts (v);
+                        if (was[v] < 2.5 && now >= 2.5) { last[v] = i - (now - 2.5) / (now - was[v]); if (first[v] < 0.0) first[v] = last[v]; else ++turns[v]; }
+                        was[v] = now;
+                    }
+                }
+                for (int v = 0; v < 6; ++v)
+                {
+                    const double cent = std::abs (cents (turns[v] * rate / (last[v] - first[v]), s.oscillatorHz (v) * part.ratio));
+                    if (lock) off[0] = std::max (off[0], cent); else off[1] = std::min (off[1], cent);
+                }
+            }
+            std::printf ("lock, %.0f semitones and %+.0f cents: every voice within %.5f cents of the exact ratio, %.1f off without\n", part.semitones, out, off[0], off[1]);
+            CHECK (off[0] < 0.02 && off[1] > 15.0);
+        }
+}
+
+// FM changes the frequency itself, evenly both ways: the note stays where it is.
+static void testIndexPitch()
+{
+    for (int wave = 0; wave < 3; ++wave)
+        for (double depth : { 0.1, 0.4 })
+        {
+            auto p = open7();
+            p.modKeys = false, p.modPitch = -27.0, p.modWave = wave, p.indexPitch = true, p.indexTimbre = false;
+            double lo = 0.0, hi = 1.0;
+            for (int i = 0; i < 40; ++i) (gated::indexAt (0.5 * (lo + hi)).pitch() < depth ? lo : hi) = 0.5 * (lo + hi);
+            p.index = lo;
+            auto s = ready7 (p, 69);
+            heard (s, 0.1);
+            double turned = 0.0, was = s.phaseOf (0);
+            const double hz = s.oscillatorHz (0);
+            // whole rounds of the second one: 27 semitones under 440 Hz
+            const int n = (int) std::lround (rate * 200.0 / s.modulatorHz (0));
+            for (int i = 0; i < n; ++i) { double l, r; s.process (l, r); const double now = s.phaseOf (0); turned += now - was + (now < was ? 1.0 : 0.0); was = now; }
+            const double off = cents (turned * rate / n, hz);
+            std::printf ("FM by wave %d, %.0f %% either way: %.2f cents off\n", wave, 100.0 * depth, off);
+            CHECK (std::abs (off) < 5.0);
+        }
+    // Right up it would have to run backwards. It stops instead, as the circuit does, and the note goes up.
+    for (int wave = 0; wave < 3; ++wave)
+    {
+        auto p = open7();
+        p.modPitch = 7.0, p.modWave = wave, p.index = 1.0, p.indexPitch = true, p.indexTimbre = false;
+        auto s = ready7 (p, 57);
+        heard (s, 0.1);
+        double turned = 0.0, was = s.phaseOf (0);
+        for (int i = 0; i < (int) (2.0 * rate); ++i) { double l, r; s.process (l, r); const double now = s.phaseOf (0); turned += now - was + (now < was ? 1.0 : 0.0); was = now; }
+        const double up = cents (turned / 2.0, s.oscillatorHz (0));
+        std::printf ("INDEX right up, wave %d: the note %.0f cents up\n", wave, up);
+        CHECK (up > 20.0 && up < (wave == 1 ? 400.0 : 100.0));
+    }
+}
+
+// A pluck: the envelope strikes the lamp, the gate opens all but fully and closes by itself, later with FALL up; and then there is silence.
+static void testPluck()
+{
+    for (bool lowpass : { false, true })
+    {
+        auto p = open7();
+        p.lowpassOnly = lowpass;
+        auto held = ready7 (p, 60);
+        const double whole = rmsOf (heard (held, 0.5), 0.3, 0.5);
+        p.cutoff = 0.0, p.envToCutoff = 1.0, p.sustain = 0.0, p.decay = 0.05;
+        double most[2], late[2];
+        for (int fall = 0; fall < 2; ++fall)
+        {
+            p.resonance = fall;
+            auto s = ready7 (p, 60);
+            const auto x = heard (s, 1.0);
+            most[fall] = 0.0;
+            for (double at = 0.0; at < 0.05; at += 0.001) most[fall] = std::max (most[fall], rmsOf (x, at, at + 1.0 / 130.8));
+            late[fall] = rmsOf (x, 0.28, 0.3);
+            s.noteOff (60);
+            heard (s, 12.0);
+            CHECK (! s.sounding (0));
+            CHECK (rmsOf (heard (s, 0.1), 0.0, 0.1) <= 0.0);
+        }
+        std::cout << (lowpass ? "low-pass" : "gate") << ", struck: " << dB (most[0] / whole) << " dB against open, 0.3 s later " << dB (late[0] / whole) << ", with FALL up " << dB (late[1] / whole) << "\n";
+        CHECK (dB (most[0] / whole) > -3.0 && dB (most[0] / whole) < 1.0);
+        CHECK (dB (late[0] / whole) < -30.0);
+        if (! lowpass) CHECK (late[1] > 2.0 * late[0]);
+    }
+    // In the gate OPEN is how loud a held key stays; let go, it closes.
+    auto p = open7();
+    p.lowpassOnly = false, p.cutoff = 0.5, p.sustain = 0.0, p.decay = 0.1, p.release = 0.2;
+    auto s = ready7 (p, 60);
+    heard (s, 1.0);
+    const double stays = rmsOf (heard (s, 0.2), 0.0, 0.2);
+    s.noteOff (60);
+    heard (s, 1.0);
+    const double gone = rmsOf (heard (s, 0.2), 0.0, 0.2);
+    CHECK (stays > 1.0e-3 && dB (gone / stays) < -40.0);
+}
+
+// Six keys, each its own voice; the seventh takes the one struck first. Hold, bend, tune, glide, range, and the wheel for INDEX.
+static void testGatedKeys()
+{
+    auto p = open7();
+    p.cutoff = 1.0;
+    auto s = ready7 (p, -1);
+    CHECK (rmsOf (heard (s, 0.05), 0.0, 0.05) <= 0.0);   // nothing without a key
+    for (int i = 0; i < 6; ++i) s.noteOn (48 + 5 * i), heard (s, 0.005);
+    for (int i = 0; i < 6; ++i)
+    {
+        int there = 0;
+        for (int v = 0; v < 6; ++v) there += s.gated (v) && s.noteOf (v) == 48 + 5 * i;
+        CHECK (there == 1);
+    }
+    for (int v = 0; v < 6; ++v) CHECK (std::abs (cents (s.oscillatorHz (v), 440.0 * std::exp2 ((s.noteOf (v) - 69) / 12.0))) < 1.0);
+    s.noteOn (90);
+    bool first = false, last = false;
+    for (int v = 0; v < 6; ++v) first |= s.noteOf (v) == 48, last |= s.noteOf (v) == 90;
+    CHECK (! first && last);
+    s.setHold (true);
+    for (int note = 0; note < 128; ++note) s.noteOff (note);
+    heard (s, 0.2);
+    CHECK (s.gated (0) && s.gated (5));
+    s.setHold (false);
+    heard (s, 0.5);
+    for (int v = 0; v < 6; ++v) CHECK (! s.gated (v) && ! s.sounding (v));
+
+    p.bendSemitones = 2.0, p.tuneCents = 10.0, p.osc1Feet = 1;
+    s = ready7 (p, 69);
+    s.setBend (1.0);
+    heard (s, 0.05);
+    CHECK (std::abs (cents (s.oscillatorHz (0), 220.0) - 210.0) < 1.0);
+
+    p = open7();
+    p.glide = 0.5;
+    s = ready7 (p, 57);
+    heard (s, 0.01);
+    CHECK (std::abs (cents (s.oscillatorHz (0), 220.0)) < 1.0);   // the first key has nowhere to come from
+    s.noteOn (69);
+    heard (s, 0.02);
+    const double under = cents (s.oscillatorHz (1), 440.0);
+    heard (s, 3.0);
+    CHECK (under < -100.0 && std::abs (cents (s.oscillatorHz (1), 440.0)) < 1.5);
+
+    p = open7();
+    p.indexPitch = true, p.indexTimbre = false;
+    auto still = ready7 (p, 60), moved = ready7 (p, 60);
+    moved.setWheel (0.7);
+    const auto a = heard (still, 0.2), b = heard (moved, 0.2);
+    double apart = 0.0;
+    for (size_t i = 0; i < a.size(); ++i) apart = std::max (apart, std::abs (a[i] - b[i]));
+    CHECK (apart > 0.05);
+    p.index = 0.7;
+    auto turned = ready7 (p, 60);
+    CHECK (heard (turned, 0.2) == b);
+
+    // KEYS: two octaves up the gate stands two octaves further open.
+    p = open7();
+    p.cutoff = 0.4, p.keyToCutoff = 1.0;
+    s = ready7 (p, 60), turned = ready7 (p, 84);
+    heard (s, 0.3), heard (turned, 0.3);
+    CHECK (std::abs (std::log2 (turned.light (0) / s.light (0)) - 2.0) < 0.02);
+}
+
+static double sharpest (const std::vector<double>& x, size_t from, size_t to) { double most = 0.0; for (size_t i = from; i < to; ++i) most = std::max (most, std::abs (x[i] - 3.0 * x[i - 1] + 3.0 * x[i - 2] - x[i - 3])); return most; }
+
+// What a player hears at the edges: nothing stands still on the output, nothing clicks, the first stroke is like the next, and a
+// release is heard out.
+static void testGatedEdges()
+{
+    // Two waves of one pitch multiplied have a steady part. It stays inside.
+    for (bool lowpass : { false, true })
+    {
+        auto p = open7();
+        p.lowpassOnly = lowpass, p.index = 1.0, p.indexLevel = true, p.indexTimbre = false, p.lock = true;
+        auto s = ready7 (p, -1);
+        for (int note : { 48, 52, 55, 60, 64, 67 }) s.noteOn (note);
+        heard (s, 0.5);
+        const auto x = heard (s, 1.0);
+        double mean = 0.0;
+        for (double y : x) mean += y / (double) x.size();
+        std::cout << "a locked ring modulator, six keys: " << mean << " stands still, " << rmsOf (x, 0.0, 1.0) << " rms\n";
+        CHECK (std::abs (mean) < 0.003 && rmsOf (x, 0.0, 1.0) > 0.05);
+    }
+
+    // TO LEVEL goes the way the circuit does: loud and upright while the wave is down, upside down while it is up.
+    {
+        auto p = open7();
+        p.index = 1.0, p.indexTimbre = false, p.modLow = true, p.modKeys = false, p.modPitch = -48.0, p.modWave = 1;
+        auto plain = ready7 (p, 69);
+        p.indexLevel = true;
+        auto turned = ready7 (p, 69);
+        double wrong = 0.0;
+        int ups = 0, downs = 0;
+        for (int i = 0; i < (int) (4.0 * rate); ++i)
+        {
+            static int since = 0;
+            double a, b, r;
+            const double was = turned.modulatorVolts (0);
+            plain.process (a, r), turned.process (b, r);
+            since = std::abs (turned.modulatorVolts (0) - was) > 1.0e-9 ? 0 : since + 1;
+            if (since > (int) (0.5 * rate) && std::abs (a) > 0.01)
+                wrong = std::max (wrong, std::abs (b / a - gated::indexAt (1.0).level (was))), ++(was > 2.5 ? ups : downs);
+        }
+        std::cout << "TO LEVEL by a slow square: off by " << wrong << " of 3\n";
+        CHECK (ups > 1000 && downs > 1000 && wrong < 0.05);
+    }
+
+    // Changing MODE under a note, striking again and taking a voice: no sharper than the tone is anyway.
+    for (bool to : { false, true })
+    {
+        auto p = open7();
+        p.cutoff = 0.6, p.sustain = 0.5, p.decay = 0.1, p.lowpassOnly = ! to;
+        auto s = ready7 (p, 45);
+        auto x = heard (s, 1.0);
+        for (int k = 0; k < 20; ++k)
+        {
+            p.lowpassOnly = k % 2 == 0 ? to : ! to;
+            s.setParams (p);
+            const auto more = heard (s, 0.0513);
+            x.insert (x.end(), more.begin(), more.end());
+        }
+        const double before = sharpest (x, (size_t) (0.5 * rate), (size_t) rate), after = sharpest (x, (size_t) rate, x.size());
+        double jump = 0.0, peak = 0.0;
+        for (size_t i = (size_t) (0.5 * rate); i < x.size(); ++i) jump = std::max (jump, std::abs (x[i] - x[i - 1])), peak = std::max (peak, std::abs (x[i]));
+        std::cout << "MODE under a note: " << dB (after / peak) << " dB against the peak, " << dB (before / peak) << " before; the largest step " << jump / peak << "\n";
+        CHECK (dB (after / peak) < -50.0 && jump / peak < 0.02);
+    }
+    // And under one that only the gate still holds, its envelope long down: it is faded out, not cut off.
+    {
+        auto p = open7();
+        p.cutoff = 0.0, p.envToCutoff = 1.0, p.resonance = 1.0, p.decay = 0.0, p.sustain = 0.0, p.release = 0.0, p.lowpassOnly = false;
+        auto s = ready7 (p, 45);
+        auto x = heard (s, 0.05);
+        s.noteOff (45);
+        for (int k = 0; k < 2; ++k)
+        {
+            const auto more = heard (s, 0.02);
+            x.insert (x.end(), more.begin(), more.end());
+            if (k == 0) { CHECK (s.envelope (0) <= 0.0 && s.sounding (0)); p.lowpassOnly = true; s.setParams (p); }
+        }
+        const auto at = (size_t) (0.07 * rate) - 100;
+        double jump = 0.0, peak = 0.0;
+        for (size_t i = at; i < x.size(); ++i) jump = std::max (jump, std::abs (x[i] - x[i - 1]));
+        for (size_t i = at - (size_t) (0.01 * rate); i < at; ++i) peak = std::max (peak, std::abs (x[i]));
+        std::cout << "MODE under a ringing gate: peak " << peak << ", the largest step " << jump / peak << " of it\n";
+        CHECK (peak > 1.0e-3 && jump / peak < 0.03);
+    }
+    for (bool steal : { false, true })
+    {
+        auto p = open7();
+        p.sustain = 0.7, p.decay = 0.2, p.release = 0.4;
+        auto s = ready7 (p, 45);
+        std::vector<double> x = heard (s, 0.3);
+        const double peak = 7.0 * 0.1;
+        double most = 0.0;
+        for (int k = 0; k < 24; ++k)
+        {
+            if (steal) s.noteOn (40 + k);
+            else if (k % 2 == 0) s.noteOff (45);
+            else s.noteOn (45);
+            const auto more = heard (s, 0.0371);
+            x.insert (x.end(), more.begin(), more.end());
+        }
+        most = sharpest (x, (size_t) (0.1 * rate), x.size());
+        std::cout << (steal ? "voices taken" : "struck again") << ": " << dB (most / peak) << " dB\n";
+        CHECK (dB (most / peak) < -50.0);
+    }
+
+    // The gate of the low-pass has stood at OPEN for long when a key comes: the first stroke is as quick as the next.
+    {
+        auto p = open7();
+        p.cutoff = 0.3, p.release = 0.3;
+        auto s = ready7 (p, 69);
+        const double first = rmsOf (heard (s, 0.015), 0.0, 0.015);
+        heard (s, 0.3);
+        s.noteOff (69);
+        heard (s, 0.02);
+        s.noteOn (69);
+        const double again = rmsOf (heard (s, 0.015), 0.0, 0.015);
+        std::cout << "LOW-P, the first stroke against the next: " << dB (first / again) << " dB\n";
+        CHECK (std::abs (dB (first / again)) < 3.0);
+    }
+
+    // No voice is put to sleep that can still be heard.
+    for (bool lowpass : { false, true })
+    {
+        auto p = open7();
+        p.lowpassOnly = lowpass, p.release = 0.5;
+        auto s = ready7 (p, 57);
+        const double held = rmsOf (heard (s, 0.3), 0.1, 0.3);
+        s.noteOff (57);
+        double last = 1.0, seconds = 0.0;
+        while (s.sounding (0) && seconds < 40.0) last = rmsOf (heard (s, 0.02), 0.0, 0.02), seconds += 0.02;
+        std::cout << "let go, it sleeps after " << seconds << " s, " << dB (last / held) << " dB down\n";
+        CHECK (seconds > 0.3 && seconds < 30.0 && dB (last / held) < -60.0);
+    }
+}
+
+// As loud as the others, and nothing it can be set to gets out of hand.
+static void testGatedLevel()
+{
+    SynthParams q;
+    q.cutoff = 1.0, q.hpf = 1.0;
+    auto t = fresh (q);
+    t.noteOn (57);
+    run (t, 0.5, [] (double, double) { return 0.0; });
+    const auto other = run (t, 1.0, [] (double x, double) { return x; });
+    auto p = open7();
+    p.foldWave = 0, p.timbre = 0.5, p.symmetry = 0.5, p.order = 0.5;
+    auto s = ready7 (p, 57);
+    heard (s, 0.5);
+    const double mine = rmsOf (heard (s, 1.0), 0.0, 1.0);
+    std::cout << "the folder against the newest's saw: " << dB (mine / rmsOf (other, 0.0, 1.0)) << " dB\n";
+    CHECK (std::abs (dB (mine / rmsOf (other, 0.0, 1.0))) < 1.0);
+
+    WhiteNoise dice;
+    const auto any = [&] { return std::clamp (0.5 + 0.35 * dice(), 0.0, 1.0); };
+    s = ready7 (p, -1);
+    double peak = 0.0;
+    for (int i = 0; i < 400; ++i)
+    {
+        const int note = 66 + (int) (17.0 * dice());
+        i % 3 == 2 ? s.noteOff (note) : s.noteOn (note);
+        for (double* x : { &p.timbre, &p.symmetry, &p.order, &p.timbreEnv, &p.index, &p.cutoff, &p.resonance, &p.envToCutoff, &p.keyToCutoff, &p.glide, &p.attack, &p.decay, &p.sustain, &p.release })
+            *x = i % 2 == 0 ? any() : *x;
+        p.modPitch = 96.0 * any() - 48.0;
+        p.foldWave = i % 3, p.modWave = (i / 3) % 3, p.osc1Feet = (i / 7) % 4;
+        p.modLow = i & 8, p.modKeys = i & 16, p.lock = i & 2, p.indexPitch = i & 1, p.indexTimbre = i & 4, p.indexLevel = i & 32, p.lowpassOnly = i & 64;
+        s.setParams (p);
+        for (double x : heard (s, 0.01)) peak = std::isfinite (x) ? std::max (peak, std::abs (x)) : 1.0e9;
+    }
+    std::cout << "everything thrown about: peak " << peak << " of full scale\n";
+    CHECK (peak > 0.05 && peak < 6.0 * std::pow (10.0, 0.5));
+}
+
 int main (int argc, char** argv)
 {
-    const std::pair<const char*, void (*)()> all[] = { { "pitch", testPitch }, { "mixer", testMixer }, { "width", testPulseWidth }, { "alias", testAliasing },
+    const std::pair<const char*, void (*)()> all[] = { { "index", testIndexCircuits }, { "modulator", testModulator }, { "lock", testLock }, { "indexpitch", testIndexPitch }, { "pluck", testPluck }, { "gatedkeys", testGatedKeys }, { "gatedlevel", testGatedLevel }, { "gatededges", testGatedEdges }, { "fold", testFold }, { "foldfalse", testFalse }, { "gatelight", testGateLight }, { "gatecircuit", testGateCircuit }, { "pitch", testPitch }, { "mixer", testMixer }, { "width", testPulseWidth }, { "alias", testAliasing },
         { "cutoff", testCutoff }, { "envelope", testEnvelope }, { "lfo", testLfo }, { "assignment", testAssignment }, { "output", testOutput },
         { "oldmixer", testOlderMixer }, { "oldcutoff", testOlderCutoff }, { "recorded", testRecordedCutoff }, { "oldhpf", testOlderHpf }, { "oldenvelope", testOlderEnvelope }, { "oldlfo", testOlderLfo }, { "oldwidth", testOlderWidth }, { "oldchorus", testOlderChorus }, { "oldrest", testOlderRest }, { "loudness", testLoudness },
         { "monopitch", testMonoPitch }, { "monowaves", testMonoWaves }, { "monomixer", testMonoMixer }, { "monokeys", testMonoKeys }, { "monoglide", testMonoGlide }, { "monocontours", testMonoContours }, { "monofilter", testMonoFilter }, { "monomod", testMonoModulation }, { "monofeedback", testMonoFeedback },
-        { "fivepitch", testFivePitch }, { "fivewaves", testFiveWaves }, { "fivemod", testFiveMod }, { "fivefilter", testFiveFilter }, { "fiveenvelopes", testFiveEnvelopes }, { "fivekeys", testFiveKeys }, { "fiveoutput", testFiveOutput },
+        { "fivepitch", testFivePitch }, { "fivewaves", testFiveWaves }, { "fiveshort", testFiveShort }, { "fivemod", testFiveMod }, { "fivefilter", testFiveFilter }, { "fiveenvelopes", testFiveEnvelopes }, { "fivekeys", testFiveKeys }, { "fiveoutput", testFiveOutput },
         { "semipitch", testSemiPitch }, { "semiwaves", testSemiWaves }, { "semicontours", testSemiContours }, { "semifilters", testSemiFilters }, { "semiamplifier", testSemiAmplifier }, { "semimod", testSemiModulation }, { "semikick", testSemiKick }, { "semioutput", testSemiOutput } };
     int ran = 0;
     for (auto [name, test] : all)

@@ -1,0 +1,2 @@
+null1 null2 null3 peak1 peak2 peak3 peak_mVpp emitter_V bias_V supply_mA source_uA
+535.216 2251.85 8720.65 55.592 1216.28 3841.87 735.146 3.90511 0.638339 1.53433 121.107

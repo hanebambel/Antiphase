@@ -1,0 +1,63 @@
+* How the second oscillator gets at the folding one, after the maker's drawings B2590-2A, -3A and -4A (11/78): level, timbre and
+* pitch. Every value is on the drawings but what the cells of the vactrols have. Op-amps ideal.
+*   vm  the modulating wave, 0 to 5 V      r  the cells the INDEX lamps light, all alike      gl  the bridge's own cell, in mS:
+*   its lamp is driven until a second half just like it gives the voltage that is asked for
+* Writes ref/modulator.txt: r in kilohms, vm, volts at the output for one volt of sound (-33/82 without any of this), the volts
+* that hold TIMBRE back with its knob in the middle, and the microamperes that reach the oscillator for 2.5 V either way.
+.param trim=14.77k
+Vs   s   0 1
+Vm   vm  0 0
+Vpos pos 0 15
+Vneg neg 0 -15
+* level: turns the sound over as far as the bridge says
+R279 s  m6 15k
+R280 m6 y  10k
+R278 s  p5 {trim}
+Bg1  p5 0  I=V(p5)*V(gl)*1e-3
+E33  y  0  p5 m6 1e7
+R274 vm n5 49.9k
+R271 n5 neg 75k
+R272 n5 x  20k
+R273 x  pos 30.1k
+Bg2  x  0  I=V(x)*V(gl)*1e-3
+Egl  gl 0  n5 0 1e5
+Rh1  y  h  1k
+R286 h  0  22k
+Rh2  h  p3 1k
+R290A p3 0 22k
+R291 s  i2 82k
+R290 i2 0  6.8k
+R293 i2 o  33k
+E35  o  0  p3 i2 1e7
+* timbre: 12 V is the knob right down, nought right up
+Vt   t  0  6
+R196 t  n  39k
+R205 n  0  33k
+Rc   n  vm 1k
+* pitch: through a capacitor that only keeps the steady part out
+Vac  a  0  2.5
+R126 a  b  10k
+R125 b  0  2.49k
+Rp1  b  c  1k
+Rp2  c  d  1k
+Vin  d  0  0
+.options reltol=1e-7 gmin=1e-15
+.nodeset v(gl)=0.1
+.control
+echo "* r vm level timbre pitch" > ref/modulator.txt
+foreach r 2.97 10 30 100 1000
+  alter Rh1 {$r}k
+  alter Rh2 {$r}k
+  alter Rc {$r}k
+  alter Rp1 {$r}k
+  alter Rp2 {$r}k
+  foreach v 0 1.25 2.5 3.75 5
+    alter Vm $v
+    op
+    let ua = -i(Vin)*-1e6
+    echo "$r $v $&v(o) $&v(n) $&ua" >> ref/modulator.txt
+  end
+end
+quit
+.endc
+.end

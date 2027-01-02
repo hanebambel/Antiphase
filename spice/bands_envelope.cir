@@ -1,0 +1,59 @@
+* The envelope of three bands, each fed a tone of 2 V at its middle for a while and then nothing: what the follower gives.
+* Long, medium and short: the line the capacitors drain to lies at 0 or -15 V. In medium a chain of eight taps, 22 k between them,
+* runs from one to the other, each end behind 4.7 k; the lowest two bands drain to the first tap, the next two to the second.
+.model D457 D(IS=2e-9 N=1.9 RS=1)
+.param lowend = 0
+.param highend = 0
+.subckt follower in out bus c5=1n c6=1n r12=1meg
+E1 a1 0 vol = 'max(-13.5, min(13.5, 50000*(v(in)-v(h))))'
+Ra a1 a 100
+Ca a 0 10p
+D1 a d D457
+R11 d h 1k
+C5 h 0 {c5}
+R12 h bus {r12}
+R13 h g 1meg
+C6 g 0 {c6}
+E2 out 0 vol = 'max(-13.5, min(13.5, 4.9*v(g)))'
+.ends
+Vlow lo 0 {lowend}
+Vhigh hi 0 {highend}
+Rlow lo t1 4.7k
+Rhigh hi t8 4.7k
+Rt1 t1 t2 22k
+Rt2 t2 t3 22k
+Rt3 t3 t4 22k
+Rt4 t4 t5 22k
+Rt5 t5 t6 22k
+Rt6 t6 t7 22k
+Rt7 t7 t8 22k
+B0 in0 0 v = time < 0.1 ? 2*sin(2*pi*50*time) : 0
+X0 in0 e0 t1 follower c5=1u c6=0.047u r12=1.2meg
+B7 in7 0 v = time < 0.1 ? 2*sin(2*pi*1000*time) : 0
+X7 in7 e7 t4 follower c5=0.068u c6=0.0068u r12=1meg
+B14 in14 0 v = time < 0.1 ? 2*sin(2*pi*8000*time) : 0
+X14 in14 e14 t8 follower c5=0.015u c6=0.0047u r12=1.2meg
+.options reltol=1e-4
+.control
+set wr_singlescale
+set wr_vecnames
+alterparam lowend = 0
+alterparam highend = 0
+reset
+tran 1m 0.5 0 5u
+linearize
+wrdata ref/bands_envelope_long.txt v(e0) v(e7) v(e14)
+alterparam lowend = 0
+alterparam highend = -15
+reset
+tran 1m 0.5 0 5u
+linearize
+wrdata ref/bands_envelope_medium.txt v(e0) v(e7) v(e14)
+alterparam lowend = -15
+alterparam highend = -15
+reset
+tran 1m 0.5 0 5u
+linearize
+wrdata ref/bands_envelope_short.txt v(e0) v(e7) v(e14)
+.endc
+.end

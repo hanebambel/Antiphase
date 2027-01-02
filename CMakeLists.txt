@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 # Before project(): set any later it is ignored, and the plugins load only on the macOS they were built on.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")
-project(Antiphase VERSION 0.3.0 LANGUAGES C CXX)
+project(Antiphase VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +40,7 @@ juce_add_plugin(Antiphase
     VST3_CATEGORIES Fx Filter Modulation
     COPY_PLUGIN_AFTER_BUILD ${COPY_PLUGINS})
 
-target_sources(Antiphase PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_sources(Antiphase PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Effects.cpp Source/EffectsPanel.cpp)
 
 target_compile_definitions(Antiphase PUBLIC
     JUCE_WEB_BROWSER=0
@@ -72,7 +72,7 @@ juce_add_plugin(AntiphaseSynth
     VST3_CATEGORIES Instrument Synth
     COPY_PLUGIN_AFTER_BUILD ${COPY_PLUGINS})
 
-target_sources(AntiphaseSynth PRIVATE Source/SynthProcessor.cpp Source/SynthEditor.cpp)
+target_sources(AntiphaseSynth PRIVATE Source/SynthProcessor.cpp Source/SynthEditor.cpp Source/PresetBank.cpp)
 
 target_compile_definitions(AntiphaseSynth PUBLIC
     JUCE_WEB_BROWSER=0
@@ -102,7 +102,7 @@ target_compile_definitions(SynthPluginTests PRIVATE $<TARGET_PROPERTY:AntiphaseS
 target_link_libraries(SynthPluginTests PRIVATE AntiphaseSynth)
 # The circuits' arithmetic may be reordered, and divisions by constants turned into multiplications: a sixth less
 # work. Not -ffast-math, which would also take the checks for what is not a number out.
-set_source_files_properties(Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/SynthProcessor.cpp
+set_source_files_properties(Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Effects.cpp Source/EffectsPanel.cpp Source/SynthProcessor.cpp
     Tests/Tests.cpp Tests/SynthTests.cpp Tests/SynthPluginTests.cpp PROPERTIES COMPILE_OPTIONS
     "-freciprocal-math;-fassociative-math;-fno-signed-zeros;-fno-trapping-math;-ffp-contract=fast")
 
@@ -110,3 +110,5 @@ enable_testing()
 add_test(NAME Tests COMMAND Tests)
 add_test(NAME SynthTests COMMAND SynthTests)
 add_test(NAME SynthPluginTests COMMAND SynthPluginTests)
+
+include(Private.cmake OPTIONAL)

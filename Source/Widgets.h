@@ -13,7 +13,7 @@ using juce::Rectangle;
 namespace ink
 {
 const Colour back { 0xff13151a }, card { 0xff1b1f26 }, edge { 0xff2c323c }, text { 0xffece6d6 }, dim { 0xff8d8b82 };
-const Colour amber { 0xffffb454 }, teal { 0xff5ad6c9 }, violet { 0xffb9a2ff }, rose { 0xffff8fb0 }, leaf { 0xffa9d977 }, sky { 0xff86b8ff }, red { 0xffff5d52 };   // filter, chorus, delay, overdrive, saturation, compressor, too loud
+const Colour amber { 0xffffb454 }, teal { 0xff5ad6c9 }, violet { 0xffb9a2ff }, rose { 0xffff8fb0 }, leaf { 0xffa9d977 }, sky { 0xff86b8ff }, straw { 0xfff1e27a }, clay { 0xffe8916b }, orchid { 0xffe08cf0 }, red { 0xffff5d52 };   // filter, chorus, delay, overdrive, saturation, compressor, reverb, phaser, bands, too loud
 }
 
 constexpr float pi = juce::MathConstants<float>::pi;
@@ -37,7 +37,7 @@ inline void drawCard (Graphics& g, Rectangle<float> area)
     g.drawRoundedRectangle (area.reduced (0.5f), 10.0f, 1.0f);
 }
 
-struct Look final : juce::LookAndFeel_V4
+struct Look : juce::LookAndFeel_V4
 {
     Look()
     {
@@ -162,10 +162,15 @@ struct Knob final : juce::Component
     {
         auto area = getLocalBounds().toFloat();
         write (g, name, area.removeFromTop (16.0f), ink::dim, caps());
-        auto value = parameter.getCurrentValueAsText();
-        if (parameter.getLabel().isNotEmpty() && value.containsAnyOf ("0123456789"))
+        write (g, text(), area.removeFromBottom (20.0f), ink::text, type (13.5f));
+    }
+
+    juce::String text() const
+    {
+        auto value = says != nullptr ? says() : parameter.getCurrentValueAsText();
+        if (says == nullptr && parameter.getLabel().isNotEmpty() && value.containsAnyOf ("0123456789"))
             value << " " << parameter.getLabel();
-        write (g, value, area.removeFromBottom (20.0f), ink::text, type (13.5f));
+        return value;
     }
 
     void resized() override { slider.setBounds (getLocalBounds().withTrimmedTop (18).withTrimmedBottom (22).withSizeKeepingCentre (size, size)); }
@@ -173,6 +178,7 @@ struct Knob final : juce::Component
     juce::RangedAudioParameter& parameter;
     juce::String name;
     int size;
+    std::function<juce::String()> says;   // where the parameter's own words are not what the knob means here
     juce::Slider slider;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;   // after the slider: it has to go first
 };
@@ -181,7 +187,7 @@ struct Knob final : juce::Component
 struct Selector final : juce::Component
 {
     Selector (juce::AudioProcessorValueTreeState& state, const char* id, const char* title, const juce::StringArray& labels, Colour accent, int firstPosition = 0)
-        : name (title), first (firstPosition), attachment (*state.getParameter (id), [this] (float position) { show (juce::roundToInt (position)); })
+        : parameter (*state.getParameter (id)), name (title), first (firstPosition), attachment (*state.getParameter (id), [this] (float position) { show (juce::roundToInt (position)); })
     {
         for (int i = 0; i < labels.size(); ++i)
         {
@@ -217,6 +223,7 @@ struct Selector final : juce::Component
         }
     }
 
+    juce::RangedAudioParameter& parameter;
     juce::String name;
     int first;   // the parameter's position that the first key stands for
     juce::OwnedArray<juce::TextButton> keys;
@@ -224,7 +231,7 @@ struct Selector final : juce::Component
 };
 
 // Output level per side, peak, on a scale from -48 to +12 dB re full scale. Over full scale it turns red and stays so for a moment.
-struct Meter final : juce::Component
+struct Meter : juce::Component
 {
     explicit Meter (std::atomic<float> (&largest)[2]) : peaks (largest)
     {

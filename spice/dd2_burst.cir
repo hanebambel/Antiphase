@@ -1,0 +1,35 @@
+* Digital delay pedal: a 1 kHz tone of 0.4 V peak out of silence, 15 ms of it, then 26 dB less. The compressor meets it with its gain
+* far up, so the converter runs into its ends until the rectifier has caught up. Otherwise as dd2_factory.cir.
+.include dd2_parts.inc
+.param T = 25u
+.model sw SW (VT=0.5 VH=0.1 RON=10 ROFF=1e12)
+Vcc vcc 0 9
+Vhalf half 0 4.5
+Bin s 0 V = (time < 1m ? 0 : time < 16m ? 0.4 : 0.02)*sin(6283.185307*(time - 1m))
+Xf s e2 cp1 cp2 half vcc front
+Xc cp2 co comp
+* hold the sample (ck), pass the code of the one before (cn, half a clock earlier): the converter's steps, floor() as successive approximation leaves it
+Vck ck 0 PULSE(0 1 0 20n 20n 0.3u {T})
+Vcn cn 0 PULSE(0 1 {T-3u} 20n 20n 0.3u {T})
+S1 co h1 ck 0 sw
+C41 h1 0 1n
+.param lo = {(9/82k)/(1/10k + 1/82k)}
+.param lsb = {(5/4096/10k)/(1/10k + 1/82k)}
+Bq q 0 V = {lo} + {lsb}*min(max(floor((v(h1) - {lo})/{lsb}), 0), 4095)
+S2 q h2 cn 0 sw
+C42 h2 0 1n
+S3 h2x dac ck 0 sw
+Eb h2x 0 h2 0 1
+C40 dac0 0 330p
+Rj dac dac0 1
+Eo da 0 dac0 0 1
+Xb da cp4 ex cp5 half vcc back
+.options method=gear reltol=1e-4 abstol=1e-11 vntol=1e-7 itl4=60
+.control
+set wr_singlescale
+option numdgt=7
+tran 20u 36m 0 0.5u
+linearize v(e2) v(co) v(da) v(cp4) v(ex) v(cp5)
+wrdata ref/dd2_burst.txt v(e2) v(co) v(da) v(cp4) v(ex) v(cp5)
+.endc
+.end

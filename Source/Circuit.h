@@ -329,6 +329,52 @@ inline constexpr double echoR101 = 47.0e3, echoR102 = 22.0e3;   // PRINTED
 // the day's temperature leave. 2 % either way.
 inline constexpr double apartEchoClock = 0.02;   // ASSUMED
 
+// ---- Delay, the second model: a digital one ----------------------------------------------------------------
+// Boss "DD-2/3 Service Notes", Sep. 1986: specifications (p.1), waveforms at five check points (p.2), circuit diagram (p.3), clock
+// adjustment (p.4). Designators are that diagram's. Left out: the second output, the foot switch and its muting.
+// spice/dd2_*.cir hold the same parts; Digital.h is checked against them.
+inline constexpr double digitalFullScaleVolts = echoFullScaleVolts;   // ASSUMED  digital full scale at the input buffer's output, peak: as the other delay's. A steady tone that tall stays inside the converter's ends up to 3 kHz and just touches one at 6 kHz
+// Pre-emphasis: half of IC1, M5218, inverting, idling at 4.5 V.
+inline constexpr double digitalC2 = 1.0e-6, digitalR7 = 47.0e3, digitalR8 = 10.0e3, digitalC4 = 4.7e-9;   // PRINTED  into it
+inline constexpr double digitalR12 = 33.0e3, digitalC5 = 33.0e-12;                                        // PRINTED  round it
+inline constexpr double digitalAmpSwing = 3.5;     // ASSUMED  volts either side of 4.5 V: 1 V short of the rails
+// Filters: Q3, Q4, Q6 ahead of the compressor and Q10, Q9 after the converter, followers with 10 k everywhere.
+inline constexpr double digitalR = 10.0e3;         // PRINTED
+inline constexpr double digitalC1[2][3] = { { 4.7e-9, 6.8e-9, 18.0e-9 }, { 2.7e-9, 6.8e-9, 0.0 } };         // PRINTED  junction to emitter: C9, C15, C17; C38, C35
+inline constexpr double digitalCground[2][3] = { { 2.7e-9, 470.0e-12, 220.0e-12 }, { 1.2e-9, 150.0e-12, 0.0 } };   // PRINTED  base to ground: C8, C14, C16; C37, C36
+inline constexpr double digitalCbase = 2.0e-12;    // ASSUMED  the transistor's own at each base
+inline constexpr double digitalAmps[2][3] = { { 0.384e-3, 0.320e-3, 0.256e-3 }, { 0.348e-3, 0.284e-3, 0.0 } };   // DERIVED  standing currents, spice/dd2_small.cir
+inline constexpr double digitalC39 = 1.0e-6, digitalR50 = 330.0e3;   // PRINTED  converter into the second row
+// Compander: the two halves of IC2, NE570, with the amplifiers' own 20 k (pins 6 and 11) left open. Gain cell and rectifier are tied
+// together and fed through one resistor, so they see that share of the signal; the cell's current is their volts times
+// the mean rectified volts over R1 R2 Ib / 2.
+inline constexpr double digitalCell = 10.0e3 * 20.0e3 * 140.0e-6 / 2.0;   // DATASHEET volts squared per amp
+inline constexpr double digitalCellOhms = 10.0e3 * 20.0e3 / 30.0e3;       // DATASHEET R1 and R2 side by side
+inline constexpr double digitalPressShare = digitalCellOhms / (digitalCellOhms + 3.3e3);   // PRINTED  R40, first of that name
+inline constexpr double digitalWidenShare = digitalCellOhms / (digitalCellOhms + 2.7e3);   // PRINTED  R40, second of that name
+inline constexpr double digitalRectSeconds = 10.0e3 * 0.68e-6;            // DATASHEET resistor, PRINTED C32, C33
+inline constexpr double digitalR28 = 47.0e3, digitalR29 = 22.0e3, digitalC19 = 2.7e-9;   // PRINTED  into the compressor; the same three for the repeats (R33, R31, C25) and round the expander (R42, R41, C20)
+inline constexpr double digitalRest = 1.8 * (1.0 + 20.0e3 / 30.0e3);      // DERIVED  3 V: the compressor's output at rest, R32 and R39 against the chip's 30 k and its 1.8 V
+inline constexpr double digitalWideRest = 1.8 * (1.0 + 47.0e3 / 30.0e3);  // DERIVED  4.62 V: the expander's
+inline constexpr double digitalChipLow = 0.7, digitalChipHigh = 8.0;      // ASSUMED  what the NE570's outputs reach on 9 V
+// Converter: a 10 k ladder on the gate array's 5 V outputs, pulled up by R52 to 9 V. Up and down share it.
+inline constexpr double digitalR52 = 82.0e3;       // PRINTED
+inline constexpr double digitalLow  = (9.0 / digitalR52) / (1.0 / digitalR + 1.0 / digitalR52);            // DERIVED  0.98 V at code 0
+inline constexpr double digitalStep = (5.0 / 4096.0 / digitalR) / (1.0 / digitalR + 1.0 / digitalR52);     // DERIVED  1.09 mV
+// Memory and clock. The gate array's inside is not published. Its maker describes the job in the notes of two larger units with
+// the same chip ("SDE-1000/3000 Service Notes", 1984: successive approximation into three 64 K memories, an address counter and
+// a second one preset by the delay, writing inhibited on hold). The lengths follow from the printed times and clocks.
+inline constexpr int    digitalWords = 16384;             // DERIVED  12 bits each, all three memories
+inline constexpr int    digitalLengths[3] = { 1024, 4096, 16384 };   // DERIVED  MODE at S, M, L
+inline constexpr double digitalPeriodMin = 12.12e-6;      // PRINTED  clock adjustment 1
+inline constexpr double digitalPeriodMax = 50.0e-6;       // PRINTED  clock adjustment 2
+// Out: the expander through C29 and C28 into F.BACK and E.LEVEL, 50 k each, and R14 into the mixer.
+inline constexpr double digitalCout = 1.0e-6, digitalRbias = 500.0e3, digitalPot = 50.0e3, digitalR14 = 33.0e3, digitalC13 = 1.0e-6;   // PRINTED  C29 and C28; R37 beside R38; VR2, VR3
+inline constexpr double digitalR16 = 47.0e3, digitalR15 = 10.0e3, digitalC10 = 4.7e-9;   // PRINTED  round the mixer
+inline constexpr double digitalC26 = 1.0e-6;       // PRINTED  F.BACK's wiper on to R33 and R31
+inline constexpr double digitalTop = 0.9845;           // DERIVED  the first echo of 500 Hz against the dry signal with E.LEVEL at its top, on the model: 1.13 by the resistors, less what the followers lose
+inline constexpr double digitalNoiseVolts = 1.514e-4;   // DERIVED  rms, white, per sample at 384 kHz ahead of the compressor: what brings the output to the printed -95 dBm (./build/Tests --trim-digital)
+
 // ---- The overdrive: Boss OD-2 Turbo OverDrive (service notes, first edition, Sep. 1985) ---------------
 // PRINTED here: on that circuit diagram, read twice. Designators are the
 // diagram's. Three amplifiers of one kind, each a pair of FETs and a PNP transistor with feedback: stage C with

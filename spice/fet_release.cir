@@ -1,0 +1,37 @@
+* What is left after a tone has gone: the slowest release after 0.1 s of a tone, then the fastest after 2 ms far over
+* everything, then the fastest after 2 s of a tone, which is another matter: by then the feedback's capacitor has followed the
+* control voltage. A quiet tone goes on underneath. The control voltage, that slow one, and the output,
+* which at 1050 Hz every other row meets at a peak.
+.param k4 = 1g
+.param k8 = 1g
+.param k12 = 1g
+.param k20 = 0.05
+.param side = 0.05
+.param nofet = 0
+.param att = 1
+.param rel = 0
+.param amp = 0.3
+.param long = 0.1
+B1 in 0 V = (time < {long} ? {amp} : 0.01)*sin(6.283185307179586*1050*time)
+.include fet_core.inc
+.control
+set wr_singlescale
+set wr_vecnames
+tran 5m 2.5 0 20u
+linearize v(cv) v(x) v(po2)
+wrdata ref/fet_release_slow.txt v(cv) v(x) v(po2)
+alterparam rel = 1
+alterparam amp = 20
+alterparam long = 2m
+reset
+tran 5m 2.5 0 20u
+linearize v(cv) v(x) v(po2)
+wrdata ref/fet_release_over.txt v(cv) v(x) v(po2)
+alterparam amp = 0.3
+alterparam long = 2
+reset
+tran 5m 4.5 0 20u
+linearize v(cv) v(x) v(po2)
+wrdata ref/fet_release_long.txt v(cv) v(x) v(po2)
+.endc
+.end

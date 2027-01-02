@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 hanebambel
-#include "Presets.h"
+#include "PresetMenu.h"
 #include "SynthProcessor.h"
-#include "Widgets.h"
 
-// The synth's panel: three rows of blocks in the order of the signal, and a keyboard. The last three models have blocks of their own.
+// The synth's panel: three rows of blocks in the order of the signal, and a keyboard. The last four models have blocks of their own.
 namespace
 {
 using namespace widgets;
@@ -12,8 +11,8 @@ using namespace widgets;
 struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
 {
     explicit Editor (SynthProcessor& p)
-        : AudioProcessorEditor (p), synth (p), modelNow (*p.apvts.getRawParameterValue ("model")),
-          model (p.apvts, "model", "", { "MK 1", "MK 2", "MK 3", "MK 4", "MK 5", "MK 6" }, ink::text),
+        : AudioProcessorEditor (p), presetMenu (p), modelNow (*p.apvts.getRawParameterValue ("model")),
+          model (p.apvts, "model", "", { "MK 1", "MK 2", "MK 3", "MK 4", "MK 5", "MK 6", "MK 7" }, ink::text),
           lfoRate (p.apvts, "lfoRate", "RATE", ink::violet, 60),
           lfoDelay (p.apvts, "lfoDelay", "DELAY", ink::violet, 60),
           range (p.apvts, "range", "RANGE", { "16'", "8'", "4'" }, ink::rose),
@@ -45,9 +44,9 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
           osc1Range (p.apvts, "osc1Range", "RANGE", feet, ink::rose),
           osc2Range (p.apvts, "osc2Range", "RANGE", feet, ink::rose),
           osc3Range (p.apvts, "osc3Range", "RANGE", feet, ink::rose),
-          osc1Wave (p.apvts, "osc1Wave", "WAVE", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse" }, ink::rose),
-          osc2Wave (p.apvts, "osc2Wave", "WAVE", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse" }, ink::rose),
-          osc3Wave (p.apvts, "osc3Wave", "WAVE", { "Triangle", "Rising saw", "Saw", "Square", "Wide pulse", "Narrow pulse" }, ink::rose),
+          osc1Wave (p.apvts, "osc1Wave", "WAVE", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse", "Round saw" }, ink::rose),
+          osc2Wave (p.apvts, "osc2Wave", "WAVE", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse", "Round saw" }, ink::rose),
+          osc3Wave (p.apvts, "osc3Wave", "WAVE", { "Triangle", "Rising saw", "Saw", "Square", "Wide pulse", "Narrow pulse", "Round saw" }, ink::rose),
           osc2Tune (p.apvts, "osc2Tune", "TUNE", ink::rose, 60),
           osc3Tune (p.apvts, "osc3Tune", "TUNE", ink::rose, 60),
           osc3Control (p.apvts, "osc3Control", "KEYS", { "OFF", "ON" }, ink::rose),
@@ -111,6 +110,21 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
           pitchRelease (p.apvts, "pitchRelease", "RELEASE", ink::rose, 60),
           pitchEnv (p.apvts, "pitchEnv", "DEPTH", ink::rose, 60),
           hold (p.apvts, "hold", "HOLD", ink::leaf, 60),
+          modRange (p.apvts, "modRange", "RANGE", { "LOW", "HIGH" }, ink::violet),
+          modWave (p.apvts, "modWave", "WAVE", { "TRI", "SQUARE", "SAW" }, ink::violet),
+          modKeys (p.apvts, "modKeys", "KEYS", { "OFF", "ON" }, ink::violet),
+          lock (p.apvts, "lock", "LOCK", { "OFF", "ON" }, ink::violet),
+          modPitch (p.apvts, "modPitch", "FREQUENCY", ink::violet, 80),
+          index (p.apvts, "index", "INDEX", ink::teal, 80),
+          indexPitch (p.apvts, "indexPitch", "TO PITCH", { "OFF", "ON" }, ink::teal),
+          indexTimbre (p.apvts, "indexTimbre", "TO TIMBRE", { "OFF", "ON" }, ink::teal),
+          indexLevel (p.apvts, "indexLevel", "TO LEVEL", { "OFF", "ON" }, ink::teal),
+          foldWave (p.apvts, "foldWave", "WAVE", { "SHAPED", "SINE", "SQUARE" }, ink::rose),
+          timbre (p.apvts, "timbre", "TIMBRE", ink::rose, 80),
+          symmetry (p.apvts, "symmetry", "SYMMETRY", ink::rose, 66),
+          order (p.apvts, "order", "ORDER", ink::rose, 66),
+          timbreEnv (p.apvts, "timbreEnv", "ENV", ink::rose, 60),
+          gateMode (p.apvts, "gateMode", "MODE", { "GATE", "LOW-P" }, ink::amber),
           glide (p.apvts, "glide", "GLIDE", ink::violet, 60),
           tune (p.apvts, "tune", "TUNE", ink::text, 60),
           volume (p.apvts, "volume", "VOLUME", ink::text, 60),
@@ -126,21 +140,13 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
                                                                      &filterAttack, &filterDecay, &filterSustain, &loudAttack, &loudDecay, &loudSustain, &monoRelease,
                                                                      &modMix, &modDepth, &oscMod, &filterMod, &osc1Pitch, &osc2Pitch, &osc2Fine, &osc1Width, &osc2Width, &sync, &osc2Saw, &osc2Triangle, &osc2Pulse, &osc2Low, &osc2Keys,
                                                                      &filterRelease, &polyEnv, &polyOsc, &polyPitch, &polyWidth, &polyFilter, &lfoSaw, &lfoTriangle, &lfoSquare, &wheelPitch, &wheelWidth, &unison,
-                                                                     &osc1Form, &osc1Feet, &osc2Form, &osc2Feet, &pulseWidth, &osc2Interval, &hpCutoff, &hpResonance, &lfoToHp, &envToHp, &lfoShape, &pitchDelay, &pitchAttack, &pitchRelease, &pitchEnv, &hold, &glide, &tune, &volume, &meter, &keyboard })
+                                                                     &osc1Form, &osc1Feet, &osc2Form, &osc2Feet, &pulseWidth, &osc2Interval, &hpCutoff, &hpResonance, &lfoToHp, &envToHp, &lfoShape, &pitchDelay, &pitchAttack, &modRange, &modWave, &modKeys, &lock, &modPitch, &index, &indexPitch, &indexTimbre, &indexLevel,
+                                                                     &foldWave, &timbre, &symmetry, &order, &timbreEnv, &gateMode, &pitchRelease, &pitchEnv, &hold, &glide, &tune, &volume, &meter, &keyboard })
             addAndMakeVisible (part);
         for (auto* waves : { &osc1Wave, &osc2Wave, &osc3Wave })   // their keys show the wave instead of its name
             for (auto* key : waves->keys)
                 key->setButtonText ({});
-        preset.setComponentID ("preset");
-        preset.setTitle ("PRESET");
-        preset.beforeOpening = [this] { fillPresets(); };   // another instance may have saved one
-        preset.onChange = [this] { choosePreset (preset.getSelectedId()); };
-        addAndMakeVisible (preset);
-        savePreset.setComponentID ("savePreset");
-        savePreset.setTitle ("SAVE PRESET");
-        savePreset.onClick = [this] { askWhereToSave(); };
-        addAndMakeVisible (savePreset);
-        fillPresets();
+        addAndMakeVisible (presetMenu);
         using Keys = juce::MidiKeyboardComponent;
         keyboard.setAvailableRange (36, 96);
         keyboard.setScrollButtonsVisible (false);
@@ -169,92 +175,12 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
         part.setAlpha (yes ? 1.0f : 0.3f);
     }
 
-    void fillPresets()
-    {
-        preset.clear (juce::dontSendNotification);
-        for (int i = 0; i < synth.getNumPrograms(); ++i)
-        {
-            if (i > 0 && (i == 1 || std::strcmp (presets[i].model, presets[i - 1].model) != 0))
-                preset.addSectionHeading (juce::String (presets[i].model).toUpperCase());
-            preset.addItem (presets[i].name, i + 1);
-        }
-        own = synth.ownPresets();
-        if (! own.isEmpty())
-        {
-            preset.addSectionHeading ("YOURS");
-            preset.addItemList (own, firstOwn);
-            preset.addSeparator();
-            preset.addItem ("Show yours in Finder", showFolder);   // where they are renamed and thrown away
-        }
-        showPreset();
-    }
-
-    // A sound that was changed has a star, and no entry is chosen: so its own can be again.
-    void showPreset()
-    {
-        const auto name = nameShown = synth.presetName();
-        cleanShown = synth.atProgram();
-        const int id = ! synth.ownIsCurrent() ? synth.getCurrentProgram() + 1 : own.contains (name, true) ? firstOwn + own.indexOf (name, true) : 0;
-        if (cleanShown && id != 0)
-            preset.setSelectedId (id, juce::dontSendNotification);
-        else
-            preset.setText (name + (cleanShown ? "" : " *"), juce::dontSendNotification);
-    }
-
-    void choosePreset (int id)
-    {
-        if (id == showFolder)
-            synth.presetFolder.revealToUser();
-        else if (id >= firstOwn)
-        {
-            if (! synth.loadPreset (own[id - firstOwn]))
-                say ("This preset cannot be read: " + own[id - firstOwn]);
-        }
-        else if (id > 0)
-        {
-            synth.setCurrentProgram (id - 1);
-            synth.updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withProgramChanged (true));   // the host did not choose it
-        }
-        if (id > 0)
-            showPreset();
-    }
-
-    // The system's own dialog: it takes the typing away from the host's keys, and asks before it writes over anything.
-    void askWhereToSave()
-    {
-        synth.presetFolder.createDirectory();
-        chooser = std::make_unique<juce::FileChooser> ("Save preset", synth.presetFolder.getChildFile (synth.presetName() + SynthProcessor::presetEnding), juce::String ("*") + SynthProcessor::presetEnding);
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this] (const juce::FileChooser& c)
-        {
-            say (saveTo (c.getResult()));
-        });
-    }
-
-    juce::String saveTo (juce::File file) override
-    {
-        if (file == juce::File())
-            return {};
-        if (! file.hasFileExtension (SynthProcessor::presetEnding))
-            file = file.getParentDirectory().getNonexistentChildFile (file.getFileName(), SynthProcessor::presetEnding);
-        const bool saved = synth.savePreset (file);
-        fillPresets();
-        return ! saved ? "The preset was not saved. It could not be written to " + file.getFullPathName()
-             : file.isAChildOf (synth.presetFolder) ? juce::String()
-             : "Saved, but the menu lists only the presets in " + synth.presetFolder.getFullPathName();
-    }
-
-    void say (const juce::String& what)
-    {
-        if (what.isNotEmpty())
-            juce::NativeMessageBox::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "Presets", what, this);
-    }
+    juce::String saveTo (juce::File file) override { return presetMenu.saveTo (std::move (file)); }
 
     void timerCallback() override
     {
         meter.refresh();
-        // Only what is new: a choice in the menu takes a moment to arrive, and would be undone here.
-        if (! preset.isPopupActive() && (synth.presetName() != nameShown || synth.atProgram() != cleanShown))
-            showPreset();
+        presetMenu.refresh();
         const int now = juce::roundToInt (modelNow.load());
         if (now == shown)
             return;
@@ -297,7 +223,7 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
         for (const auto* waves : { &osc1Wave, &osc2Wave, &osc3Wave })
             for (int i = 0; i < waves->keys.size() && waves->isVisible(); ++i)
             {
-                const auto& w = antiphase::mono::waves[waves == &osc3Wave && i == 1 ? 6 : i];
+                const auto& w = antiphase::mono::waves[antiphase::mono::position (waves == &osc3Wave ? 2 : 0, i)];
                 const auto area = getLocalArea (waves->keys[i], waves->keys[i]->getLocalBounds()).toFloat().withTrimmedTop (19.0f).withTrimmedBottom (9.0f).reduced (7.0f, 0.0f);
                 const double most = std::max ({ w.a, w.b, w.c, w.d }), least = std::min ({ w.a, w.b, w.c, w.d });
                 const auto at = [&] (double x, double volts) { return area.getRelativePoint ((float) x, (float) ((most - volts) / (most - least))); };
@@ -306,6 +232,13 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
                 line.lineTo (at (0.0, w.a));
                 line.lineTo (at (w.bend, w.b));
                 line.lineTo (at (w.bend, w.c));
+                if (w.bow != 0.0)
+                {
+                    line.clear();
+                    line.startNewSubPath (at (0.0, w.d));
+                    for (double x = 0.0; x < 1.0; x += 1.0 / 32.0)
+                        line.lineTo (at (x, std::clamp (w.a + (w.d - w.a) * x + w.bow * antiphase::mono::bowed (x), least, most)));
+                }
                 line.lineTo (at (1.0, w.d));
                 g.setColour (waves->keys[i]->getToggleState() ? ink::text : ink::dim);
                 g.strokePath (line, juce::PathStrokeType (1.5f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
@@ -315,9 +248,8 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
     void resized() override
     {
         for (auto* part : getChildren())   // the cards below bring back what they hold
-            part->setVisible (part == &model || part == &preset || part == &savePreset || part == &keyboard);
-        preset.setBounds (296, 18, 266, 30);
-        savePreset.setBounds (568, 18, 58, 30);
+            part->setVisible (part == &model || part == &presetMenu || part == &keyboard);
+        presetMenu.setBounds (296, 18, 330, 30);
         model.setBounds (getWidth() - 72 - 330, 4, 330, 56);
         auto area = getLocalBounds().reduced (20, 0).withTrimmedTop (64).withTrimmedBottom (20);
         keyboard.setBounds (area.removeFromBottom (90));
@@ -340,6 +272,8 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
         bendSemitones.name = shown >= 3 ? "BEND" : "PITCH";   // there it stands under BENDER
         modMix.name = shown == 4 ? "LFO/NOISE" : "OSC3/NOISE";
         pitchLfo.name = shown == 5 ? "TO PITCH" : "LFO";
+        cutoff.name = shown == 6 ? "OPEN" : "FREQUENCY";
+        resonance.name = shown == 6 ? "FALL" : "RESONANCE";
         const auto under = [] (Selector& upper, Selector& lower)   // two switches in the place of one
         {
             auto whole = upper.getBounds();
@@ -347,6 +281,20 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
             lower.setBounds (whole);
             lower.setVisible (true);
         };
+        if (shown == 6)
+        {
+            card (first, "MODULATION OSCILLATOR", { { &modPitch, 100 }, { &osc2Fine, 80 }, { &modRange, 204 }, { &modKeys, 92 } }, 524);
+            under (modRange, modWave);
+            under (modKeys, lock);
+            card (first, "INDEX", { { &index, 110 }, { &indexPitch, 96 }, { &indexTimbre, 96 }, { &indexLevel, 96 } }, 464);
+            card (second, "FOLDING OSCILLATOR", { { &osc1Feet, 192 }, { &timbre, 94 }, { &symmetry, 82 }, { &order, 76 }, { &timbreEnv, 68 } }, 536);
+            under (osc1Feet, foldWave);
+            card (second, "GATE", { { &gateMode, 116 }, { &cutoff, 92 }, { &envToCutoff, 68 }, { &keyToCutoff, 68 }, { &resonance, 82 } }, 452);
+            card (third, "ENVELOPE", { { &attack, 88 }, { &decay, 88 }, { &sustain, 88 }, { &release, 88 } }, 420);
+            card (third, "KEYBOARD", { { &glide, 84 } }, 140);
+            card (third, "OUTPUT", { { &bendSemitones, 88 }, { &tune, 88 }, { &volume, 88 }, { &meter, 42 } }, 416);
+            return;
+        }
         if (shown == 5)
         {
             card (first, "OSCILLATOR 1", { { &osc1Form, 240 }, { &pulseWidth, 84 } }, 340);
@@ -417,19 +365,8 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
     }
 
     Look look;   // first, so that it outlives everything drawn with it
-    SynthProcessor& synth;
+    PresetMenu presetMenu;
     std::atomic<float>& modelNow;
-    struct Menu final : juce::ComboBox
-    {
-        void showPopup() override { beforeOpening(); ComboBox::showPopup(); }
-        std::function<void()> beforeOpening;
-    } preset;
-    juce::TextButton savePreset { "SAVE" };
-    juce::String nameShown;
-    bool cleanShown = true;
-    juce::StringArray own;                          // the player's presets, as the menu has them
-    std::unique_ptr<juce::FileChooser> chooser;     // the save dialog, while it is open
-    static constexpr int firstOwn = 1001, showFolder = 1000;
     int shown = -1;
     Selector model;
     Knob lfoRate, lfoDelay;
@@ -463,6 +400,11 @@ struct Editor final : juce::AudioProcessorEditor, juce::Timer, PresetSaver
     Selector polyPitch, polyWidth, polyFilter, lfoSaw, lfoTriangle, lfoSquare, wheelPitch, wheelWidth, unison;
     Selector osc1Form, osc1Feet, osc2Form, osc2Feet;
     Knob pulseWidth, osc2Interval, hpCutoff, hpResonance, lfoToHp, envToHp, lfoShape, pitchDelay, pitchAttack, pitchRelease, pitchEnv, hold;
+    Selector modRange, modWave, modKeys, lock;
+    Knob modPitch, index;
+    Selector indexPitch, indexTimbre, indexLevel, foldWave;
+    Knob timbre, symmetry, order, timbreEnv;
+    Selector gateMode;
     Knob glide, tune, volume;
     Meter meter;
     juce::MidiKeyboardComponent keyboard;

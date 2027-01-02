@@ -18,7 +18,7 @@ inline constexpr double twoVt = 0.0517;
 inline constexpr double feedback = 100.0e3, coupling = 91.0e3, farad = 150.0e-12;   // PRINTED
 inline constexpr double outputOhms = 1.0e6;                 // PRINTED  data sheet, typical; as if beside the feedback resistor
 inline constexpr double restAmps = 62.5e-6;                 // PRINTED  data sheet: what a stage draws at rest, and so has to lose
-inline constexpr double both = feedback * outputOhms / (feedback + outputOhms);
+inline constexpr double loadOhms = feedback * outputOhms / (feedback + outputOhms);
 inline constexpr double highestHz = 35.0e3;                 // DERIVED  the cell's largest gain, 3, into those parts
 inline constexpr double stageSwing = 6.0;                   // PRINTED  data sheet: 12 V p-p at clipping
 inline constexpr double outFarad = 2.2e-6, outOhms = 68.0e3, outGain = 3.4;   // PRINTED  the coupling to the output amplifier; 240 k over 100 k
@@ -98,7 +98,7 @@ struct Current
         // Everything before the resonance amplifier's current is known, and the four stages follow from that current one by one. So
         // there is one unknown: the last stage's voltage, with which the current has to agree. It falls where that voltage rises,
         // so there is one answer, and it lies inside the swing.
-        const double in = both * (amps + noiseAmps * noise()), back = both * gm * twoVt;
+        const double in = loadOhms * (amps + noiseAmps * noise()), back = loadOhms * gm * twoVt;
         const double atRest = (pinOfCap * pinCap - pinOfOut * outCap) / twoVt, perVolt = pinOfOut / twoVt;
         double c[4], w[4] {}, lo = -swing, hi = swing, y = std::clamp (2.0 * v[3] - before, lo, hi);
         for (int i = 0; i < 4; ++i)
@@ -112,16 +112,16 @@ struct Current
             {
                 w[i] = (c[i] - g * x) / (1.0 + g);
                 double per = -g / (1.0 + g);
-                if (x + w[i] * (both / feedback) < -restAmps * both)
-                    w[i] = (c[i] + g * restAmps * both) / (1.0 + g * (both / outputOhms)), per = 0.0;
+                if (x + w[i] * (loadOhms / feedback) < -restAmps * loadOhms)
+                    w[i] = (c[i] + g * restAmps * loadOhms) / (1.0 + g * (loadOhms / outputOhms)), per = 0.0;
                 if (std::abs (w[i]) > swing)
                     w[i] = std::clamp (w[i], -swing, swing), per = 0.0;
-                x = w[i] * (both / coupling);
-                slope *= per * (both / coupling);
+                x = w[i] * (loadOhms / coupling);
+                slope *= per * (loadOhms / coupling);
             }
             const double off = w[3] - y;
             (off > 0.0 ? lo : hi) = y;
-            double next = y - off / (slope * (coupling / both) - 1.0);
+            double next = y - off / (slope * (coupling / loadOhms) - 1.0);
             if (! (next >= lo && next <= hi))
                 next = 0.5 * (lo + hi);
             if (std::abs (next - y) < 1.0e-6 || std::abs (off) < 1.0e-9)   // what is left is this step's square
@@ -160,7 +160,7 @@ struct Current
     {
         using namespace current;
         const std::complex<double> s (0.0, 2.0 * pi * hz), pole = 1.0 / (1.0 + std::complex<double> (0.0, hz / std::min (cutoffHz, highestHz)));
-        const auto high = s / (s + 1.0 / (outOhms * outFarad)), forward = both * std::pow (both / coupling, 3.0) * pole * pole * pole * pole * high * outGain;
+        const auto high = s / (s + 1.0 / (outOhms * outFarad)), forward = loadOhms * std::pow (loadOhms / coupling, 3.0) * pole * pole * pole * pole * high * outGain;
         const auto pin = 1.0 / (1.0 / pinOhms + 1.0 / (shuntOhms + 1.0 / (s * shuntFarad)));
         return forward / (1.0 + forward * gm * pin / (pin + backOhms));
     }
@@ -169,7 +169,7 @@ struct Current
     static double singsFrom()
     {
         using namespace current;
-        const double pin = 1.0 / (1.0 / pinOhms + 1.0 / shuntOhms), needed = 4.0 / (both * std::pow (both / coupling, 3.0) * outGain * pin / (pin + backOhms));
+        const double pin = 1.0 / (1.0 / pinOhms + 1.0 / shuntOhms), needed = 4.0 / (loadOhms * std::pow (loadOhms / coupling, 3.0) * outGain * pin / (pin + backOhms));
         double lo = 0.0, hi = 1.0;
         for (int i = 0; i < 40; ++i)
         {

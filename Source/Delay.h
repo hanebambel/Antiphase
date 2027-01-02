@@ -2,9 +2,196 @@
 // Copyright (C) 2026 hanebambel
 #pragma once
 #include "Chorus.h"
+#include "Pair.h"
+#include <cstring>
+#include <vector>
 
 namespace antiphase
 {
+// A row of low-pass sections on emitter followers, solved as one network of three nodes per section: the resistors'
+// junction, the base and the emitter. One at a time will not do here, because each follower also drives the next
+// section's first resistor, and at 3.9 k that load shifts the sharper sections' peaks.
+// A tracked section has gates in series with its resistors that close for a share of the time; while they are open
+// its capacitors hold, so its time runs only for that share. Seen from outside that is the same section with
+// larger capacitors, which is how it follows the clock. What does not stop with the gates is the base
+// current that the emitter resistor's share of the emitter current asks for; it counts for more by the same
+// factor.
+// With `branch`, a capacitor and a resistor in series hang on the last emitter as well, and the point between them is a node.
+// With `cuts`, a transistor stops when the signal asks it for less than no current: its emitter resistor then pulls down
+// alone, which is as far as a low swing goes. Each set of stopped ones is a network of its own, solved beforehand.
+// ponytail: a transistor's resistance is what it is at rest until it stops, a corner where the real one bends. A peak that
+// just reaches it goes 8 % too low (spice/dd2_factory.cir). The exponential, solved for all of a row at once, if there is time for it.
+template <int sections, bool branch = false, bool cuts = false>
+struct Followers
+{
+    static constexpr int end = 3 * sections - 1, nodes = 3 * sections + (branch ? 1 : 0), sets = cuts ? 1 << sections : 1, rows = nodes + nodes % 2;   // an even number of rows: they go in pairs
+
+    struct Values { double c1, c2, ohms, amps; bool tracked; };   // junction to emitter, base to ground, each of the two resistors, standing current
+
+    static double parallel (double a, double b) { return a * b / (a + b); }
+
+    // `behind`: the resistance of what drives the row. `load`: on the last emitter, beside its own resistor.
+    void solve (const Values (&s)[sections], double rate, double behind, double load, double closed = 1.0, double branchOhms = 0.0, double branchFarads = 0.0)
+    {
+        for (int off = 0; off < sets; ++off)
+            solveWith (off, s, rate, behind, load, closed, branchOhms, branchFarads);
+    }
+
+    void solveWith (int off, const Values (&s)[sections], double rate, double behind, double load, double closed, double branchOhms, double branchFarads)
+    {
+        using namespace circuit;
+        const double share = 1.0 / (echoBeta + 1.0);
+        constexpr int last = 2 * nodes + (cuts ? sections : 0);
+        double a[nodes][last + 1] = {};   // (2 C / T + G) v = (2 C / T - G) v' + b (u + u') + i, columns: v, v', b, and with `cuts` one for each transistor's current
+        auto slow = [&s, closed] (int i) { return s[i].tracked ? 1.0 / closed : 1.0; };
+        auto put = [&a, rate] (int row, int column, double g, double c)   // a conductance and a capacitance between a row and a node
+        {
+            a[row][column] += 2.0 * rate * c + g;
+            a[row][nodes + column] += 2.0 * rate * c - g;
+        };
+        for (int i = 0; i < sections; ++i)
+        {
+            const bool final = i == sections - 1;
+            const int n = 3 * i, b = n + 1, e = n + 2;
+            const double g1 = 1.0 / (i == 0 ? s[0].ohms + parallel (behind, echoRe) : s[i].ohms), g2 = 1.0 / s[i].ohms;
+            const double next = final ? 0.0 : 1.0 / s[i + 1].ohms;   // the following section's first resistor, on this emitter
+            const double c1 = slow (i) * s[i].c1, c2 = slow (i) * s[i].c2;
+            idle[i] = s[i].amps;
+            gives[i] = s[i].amps / (0.5 * twoVt);
+            const double ge = (off >> i & 1) ? 0.0 : gives[i];
+            const double gl = 1.0 / (final ? parallel (echoRe, load) : echoRe);
+            put (n, n, g1 + g2, c1);
+            put (n, e, 0.0, -c1);
+            put (n, b, -g2, 0.0);
+            if (i == 0)
+                a[n][2 * nodes] = g1;
+            else
+                put (n, e - 3, -g1, 0.0);
+            put (e, e, ge + gl + next, c1);
+            put (e, n, 0.0, -c1);
+            put (e, b, -ge, 0.0);
+            if constexpr (cuts)   // what its transistor brought a sample ago is remembered, not worked out from the volts: it may have been stopped
+            {
+                a[e][nodes + e] += ge;
+                a[e][nodes + b] -= ge;
+                a[e][2 * nodes + 1 + i] = 1.0;
+            }
+            // The base supplies its share of everything that leaves the emitter. What flows all the time
+            // weighs 1 / closed in a tracked section; what flows only through closed gates weighs 1.
+            const double through = final ? 0.0 : share * next * slow (i) / slow (i + 1);
+            put (b, b, g2, c2);
+            put (b, n, -g2, -share * c1);
+            put (b, e, share * slow (i) * gl + through, share * c1);
+            if (! final)
+            {
+                put (e, n + 3, -next, 0.0);
+                put (b, n + 3, -through, 0.0);
+            }
+        }
+        if constexpr (branch)
+        {
+            put (nodes - 1, nodes - 1, 1.0 / branchOhms, branchFarads);
+            put (nodes - 1, end, 0.0, -branchFarads);
+            put (end, end, 0.0, branchFarads);
+            put (end, nodes - 1, 0.0, -branchFarads);
+            put (end - 1, end, 0.0, share * branchFarads);
+            put (end - 1, nodes - 1, 0.0, -share * branchFarads);
+        }
+        for (int column = 0; column < nodes; ++column)   // Gauss-Jordan with row pivoting
+        {
+            int pivot = column;
+            for (int row = column + 1; row < nodes; ++row)
+                if (std::abs (a[row][column]) > std::abs (a[pivot][column]))
+                    pivot = row;
+            std::swap_ranges (a[column], a[column] + last + 1, a[pivot]);
+            for (int row = 0; row < nodes; ++row)
+                if (row != column)
+                {
+                    const double f = a[row][column] / a[column][column];
+                    for (int j = column; j <= last; ++j)
+                        a[row][j] -= f * a[column][j];
+                }
+        }
+        for (int row = 0; row < nodes; ++row)
+        {
+            for (int j = 0; j < nodes; ++j)
+                step[off][j][row] = a[row][nodes + j] / a[row][row];
+            drive[off][row] = a[row][2 * nodes] / a[row][row];
+            if constexpr (cuts)
+                for (int i = 0; i < sections; ++i)
+                    bring[off][i][row] = a[row][2 * nodes + 1 + i] / a[row][row];
+        }
+    }
+
+    void reset()
+    {
+        std::fill (std::begin (v), std::end (v), 0.0);
+        before = 0.0;
+        std::fill (std::begin (brought), std::end (brought), 0.0);
+        stopped = 0;
+    }
+
+    double process (double in)
+    {
+        const double u = in + before;
+        before = in;
+        double next[rows];
+        for (int tries = 0; tries < (cuts ? 4 : 1); ++tries)
+        {
+            if constexpr (nodes == 10 && cuts)
+            {
+                // The digital delay's three sections: two rows in a register, the even and the odd columns summed apart, which is
+                // also how the compiler adds up the loop below, so that the last bit stays. The five pairs don't wait for each other.
+                const auto pair = [] (const double* p) { Pair x; std::memcpy (&x, p, sizeof x); return x; };
+                for (int row = 0; row < rows; row += 2)
+                {
+                    Pair even = pair (&drive[stopped][row]) * u, odd {};
+                    for (int j = 0; j < nodes; j += 2)
+                    {
+                        even = fused (pair (&step[stopped][j][row]), both (v[j]), even);
+                        odd = fused (pair (&step[stopped][j + 1][row]), both (v[j + 1]), odd);
+                    }
+                    const Pair sum = even + odd;
+                    std::memcpy (&next[row], &sum, sizeof sum);
+                }
+            }
+            else
+            {
+                for (int row = 0; row < rows; ++row)
+                    next[row] = drive[stopped][row] * u;
+                for (int j = 0; j < nodes; ++j)
+                    for (int row = 0; row < rows; ++row)
+                        next[row] += step[stopped][j][row] * v[j];
+            }
+            if constexpr (cuts)
+            {
+                for (int i = 0; i < sections; ++i)
+                {
+                    const double amps = brought[i] - ((stopped >> i & 1) ? idle[i] : 0.0);
+                    for (int row = 0; row < rows; ++row)
+                        next[row] += bring[stopped][i][row] * amps;
+                }
+                int off = 0;
+                for (int i = 0; i < sections; ++i)
+                    off |= (idle[i] + gives[i] * (next[3 * i + 1] - next[3 * i + 2]) < 0.0 ? 1 : 0) << i;
+                if (off == stopped)
+                    break;
+                stopped = off;
+            }
+        }
+        std::copy (std::begin (next), std::end (next), std::begin (v));
+        if constexpr (cuts)
+            for (int i = 0; i < sections; ++i)
+                brought[i] = std::max (-idle[i], gives[i] * (v[3 * i + 1] - v[3 * i + 2]));
+        return v[end];
+    }
+
+    double step[sets][nodes][rows] {}, drive[sets][rows] {}, v[rows] {}, before = 0.0;   // a column at a time; an odd row is filled up with nothing
+    double bring[sets][sections][rows] {}, brought[sections] {};   // what each transistor's current does; that current over the standing one, a sample ago
+    double idle[sections] {}, gives[sections] {};                   // the standing currents, and what each gives per volt
+    int stopped = 0;   // a bit for each
+};
+
 // The echo of a bucket-brigade delay unit (see Circuit.h), in that unit's own volts, each stage measured from
 // where it rests. Per side: the dry signal and the repeats meet in a limiter, pass five low-pass sections and a
 // compressor into 8192 delay stages, then five more sections and an expander. What comes out goes to the output
@@ -85,20 +272,12 @@ struct Delay
     }
 
     // One of the two rows of five followers: 0 ahead of the compressor, 1 after the delay chips (with the
-    // follower Q8 that drives it), solved as one network of fifteen nodes: per section the resistors' junction,
-    // the base and the emitter. One at a time will not do here, because each follower also drives the next
-    // section's first resistor, and at 3.9 k that load shifts the sharper sections' peaks.
-    // A tracked section's gates are closed for 1.2 us at a time; while they are open its capacitors hold, so
-    // its time runs only for that share of each gate period. Seen from outside that is the same section with
-    // larger capacitors, which is how it follows the clock. What does not stop with the gates is the base
-    // current that the emitter resistor's share of the emitter current asks for; it counts for more by the same
-    // factor. ngspice with the gates really switching agrees (spice/dc30_filters.cir).
+    // follower Q8 that drives it). See Followers for how the tracked sections follow the clock; ngspice with the
+    // gates really switching agrees (spice/dc30_filters.cir).
     // ponytail: a follower's emitter sits a little higher between closures than during them (its own emitter
     // resistance times the current the gates let through); the closed value is used throughout.
-    struct Chain
+    struct Chain : Followers<5>
     {
-        static constexpr int nodes = 15;
-
         void prepare (double sampleRate, int which)
         {
             rate = sampleRate;
@@ -111,95 +290,18 @@ struct Delay
         {
             using namespace circuit;
             period = seconds;
-            const double closed = std::min (1.0, echoGatesPerPeriod * echoGateSeconds / period);
-            const double share = 1.0 / (echoBeta + 1.0);
-            // What drives the row: the limiter's output, or Q8's emitter (its gain and output resistance).
-            const double behind = chain == 0 ? 0.0 : 0.5 * twoVt / echoAmpsQ8 + echoRq8 * share;
-            gain = echoRe / (echoRe + behind);
-            double a[nodes][2 * nodes + 1] = {};   // (2 C / T + G) v = (2 C / T - G) v' + b (u + u'), columns: v, v', b
-            auto slow = [this, closed] (int i) { return echoTracked[chain][i] ? 1.0 / closed : 1.0; };
-            auto ohms = [this] (int i) { return echoTracked[chain][i] ? echoRtracked + echoRgate : echoRfixed; };
-            auto put = [&a, this] (int row, int column, double g, double c)   // a conductance and a capacitance between a row and a node
-            {
-                a[row][column] += 2.0 * rate * c + g;
-                a[row][nodes + column] += 2.0 * rate * c - g;
-            };
+            Values values[5];
             for (int i = 0; i < 5; ++i)
-            {
-                const int n = 3 * i, b = n + 1, e = n + 2;
-                const double g1 = 1.0 / (i == 0 ? ohms (0) + parallel (behind, echoRe) : ohms (i)), g2 = 1.0 / ohms (i);
-                const double next = i < 4 ? 1.0 / ohms (i + 1) : 0.0;   // the following section's first resistor, on this emitter
-                const double c1 = slow (i) * echoC1[chain][i], c2 = slow (i) * (echoC2[chain][i] + echoCbase);
-                const double ge = echoAmps[chain][i] / (0.5 * twoVt);
-                const double gl = 1.0 / (i < 4 ? echoRe : parallel (echoRe, chain == 0 ? echoR28 : echoRexpand));
-                put (n, n, g1 + g2, c1);
-                put (n, e, 0.0, -c1);
-                put (n, b, -g2, 0.0);
-                if (i == 0)
-                    a[n][2 * nodes] = g1;
-                else
-                    put (n, e - 3, -g1, 0.0);
-                put (e, e, ge + gl + next, c1);
-                put (e, n, 0.0, -c1);
-                put (e, b, -ge, 0.0);
-                // The base supplies its share of everything that leaves the emitter. What flows all the time
-                // weighs 1 / closed in a tracked section; what flows only through closed gates weighs 1.
-                const double through = i < 4 ? share * next * slow (i) / slow (i + 1) : 0.0;
-                put (b, b, g2, c2);
-                put (b, n, -g2, -share * c1);
-                put (b, e, share * slow (i) * gl + through, share * c1);
-                if (i < 4)
-                {
-                    put (e, n + 3, -next, 0.0);
-                    put (b, n + 3, -through, 0.0);
-                }
-            }
-            for (int column = 0; column < nodes; ++column)   // Gauss-Jordan with row pivoting
-            {
-                int pivot = column;
-                for (int row = column + 1; row < nodes; ++row)
-                    if (std::abs (a[row][column]) > std::abs (a[pivot][column]))
-                        pivot = row;
-                std::swap_ranges (a[column], a[column] + 2 * nodes + 1, a[pivot]);
-                for (int row = 0; row < nodes; ++row)
-                    if (row != column)
-                    {
-                        const double f = a[row][column] / a[column][column];
-                        for (int j = column; j <= 2 * nodes; ++j)
-                            a[row][j] -= f * a[column][j];
-                    }
-            }
-            for (int row = 0; row < nodes; ++row)
-            {
-                for (int j = 0; j < nodes; ++j)
-                    step[j][row] = a[row][nodes + j] / a[row][row];
-                drive[row] = a[row][2 * nodes] / a[row][row];
-            }
+                values[i] = { echoC1[chain][i], echoC2[chain][i] + echoCbase, echoTracked[chain][i] ? echoRtracked + echoRgate : echoRfixed, echoAmps[chain][i], echoTracked[chain][i] };
+            // What drives the row: the limiter's output, or Q8's emitter (its gain and output resistance).
+            const double behind = chain == 0 ? 0.0 : 0.5 * twoVt / echoAmpsQ8 + echoRq8 * (1.0 / (echoBeta + 1.0));
+            gain = echoRe / (echoRe + behind);
+            solve (values, rate, behind, chain == 0 ? echoR28 : echoRexpand, std::min (1.0, echoGatesPerPeriod * echoGateSeconds / period));
         }
 
-        void reset()
-        {
-            std::fill (std::begin (v), std::end (v), 0.0);
-            before = 0.0;
-        }
+        double process (double in) { return Followers<5>::process (in * gain); }
 
-        double process (double in)
-        {
-            in *= gain;
-            const double u = in + before;
-            before = in;
-            double next[nodes + 1];
-            for (int row = 0; row <= nodes; ++row)
-                next[row] = drive[row] * u;
-            for (int j = 0; j < nodes; ++j)
-                for (int row = 0; row <= nodes; ++row)
-                    next[row] += step[j][row] * v[j];
-            std::copy (std::begin (next), std::end (next), std::begin (v));
-            return v[nodes - 1];
-        }
-
-        double step[nodes][nodes + 1] {}, drive[nodes + 1] {}, v[nodes + 1] {};   // a column at a time, and one row of nothing: sixteen go in pairs
-        double rate = 384000.0, period = 38.5e-6, gain = 1.0, before = 0.0;
+        double rate = 384000.0, period = 38.5e-6, gain = 1.0;
         int chain = 0;
     };
 

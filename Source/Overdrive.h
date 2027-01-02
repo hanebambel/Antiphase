@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hanebambel
 #pragma once
 #include "Circuit.h"
+#include "Pair.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,15 +12,18 @@ namespace antiphase
 // is driven from outside, -1 is ground. Each part is a resistor and a capacitor in series (either may be left
 // out), so the point between the two needs no node of its own. All volts are what the nodes have moved from
 // rest: a resistor to a supply or to a bias is one to ground here.
+// `Volts` is a double, or a Pair for both sides at once, whose capacitors may differ. `maxHeld`: how many capacitors it has room for.
 // ponytail: a full matrix, inverted whenever a part changes. Fine for ten nodes; a ladder solver if it grows.
-struct Network
+template <class Volts, int maxHeld>
+struct NetworkOf
 {
-    static constexpr int maxNodes = 10, maxParts = 20, maxHeld = 6;
+    static constexpr int maxNodes = 10, maxParts = 20;
 
     // Farads 0: no capacitor. Ohms 0: none of that either.
-    int add (int from, int to, double ohms, double farads)
+    template <class Farads>
+    int add (int from, int to, double ohms, Farads farads)
     {
-        parts[count] = { from, to, ohms, farads, farads > 0.0 ? held++ : -1 };
+        parts[count] = { from, to, ohms, Volts {} + farads, any (farads > 0.0) ? held++ : -1 };
         nodes = std::max ({ nodes, from + 1, to + 1 });
         return count++;
     }
@@ -39,35 +43,53 @@ struct Network
 
     void reset()
     {
-        std::fill (std::begin (q), std::end (q), 0.0);
-        std::fill (std::begin (was), std::end (was), 0.0);
-        driven = drawn = 0.0;
+        std::fill (std::begin (q), std::end (q), Volts {});
+        std::fill (std::begin (was), std::end (was), Volts {});
+        driven = drawn = Volts {};
     }
 
     // What the driven node gives the network is conductance() times its voltage, less history(): the current the
     // capacitors push back by what they hold. history() opens a sample, step() closes it.
-    double conductance() const { return taken; }
+    Volts conductance() const { return taken; }
 
-    double history()
+    Volts history()
     {
         if (stale)
             solve();
-        double sum = 0.0;
+        Volts sum {};
         for (int m = 0; m < maxHeld; ++m)   // here and below: all of them, the unused ones zero, which unrolls
             sum += pushes[m] * q[m];
         return sum;
     }
 
-    // Everything between the capacitors is resistors, so a sample is one multiplication: what each capacitor
-    // holds afterwards is so much of what each held before and so much of the driven node's voltage.
-    void step (double to)
+    // `step` for two capacitors, and the current it took from what drives it. The two are summed apart, as the compiler does it in
+    // the loops for more of them, so that the last bit stays.
+    double draw (double to) requires (maxHeld == 2)
     {
+        if (stale) solve();
+        const Pair old { q[0], q[1] };
+        const Pair back = fused (Pair { pushes[0], pushes[1] }, old, Pair {});
         driven = to;
         drawn = 0.0;
+        was[0] = q[0], was[1] = q[1];
+        for (int m = 0; m < 2; ++m)
+        {
+            const Pair sum = fused (Pair { onward[m][0], onward[m][1] }, old, Pair { 0.0, byDriven[m] * to });
+            q[m] = sum[0] + sum[1];
+        }
+        return taken * to - (back[0] + back[1]);
+    }
+
+    // Everything between the capacitors is resistors, so a sample is one multiplication: what each capacitor
+    // holds afterwards is so much of what each held before and so much of the driven node's voltage.
+    void step (Volts to)
+    {
+        driven = to;
+        drawn = Volts {};
         std::copy (q, q + maxHeld, was);
         for (int m = 0; m < held; ++m)
         {
-            double sum = byDriven[m] * to;
+            Volts sum = byDriven[m] * to;
             for (int k = 0; k < maxHeld; ++k)
                 sum += onward[m][k] * was[k];
             q[m] = sum;
@@ -75,63 +97,65 @@ struct Network
     }
 
     // The same with a junction on `node` that takes `is` amps times e to the power of how far the node is over
-    // `knee`, in units of `vt`: the node stops where what the junction takes is what the network brings.
-    void step (double to, int node, double is, double knee, double vt)
+    // `knee`, in units of `vt`: the node stops where what the junction takes is what the network brings. For both sides only.
+    void step (Pair to, int node, double is, Pair knee, double vt)
     {
         step (to);
-        const double open = volts (node), gives = inverse[node][node];   // volts the node gives way per amp taken
-        if (open <= knee - 0.6)   // further under, the junction takes nothing worth the arithmetic
+        const Pair open = volts (node), gives = inverse[node][node];   // volts the node gives way per amp taken
+        const Mask conducts = open > knee - 0.6;   // further under, the junction takes nothing worth the arithmetic
+        if (! any (conducts))
             return;
         // x + gives * is * exp ((x - knee) / vt) = open. The left side rises and bends upward, so Newton from
         // above the answer comes down on it without passing it: start just above.
-        const double w = gives * is, turn = knee + vt * std::log (vt / w);   // where the junction's share is vt
-        double x = open > turn ? turn + vt * std::log (1.0 + (open - turn) / vt) : open;
-        for (int i = 0; i < 30; ++i)
+        const Pair w = gives * is, turn = knee + vt * log (vt / w);   // where the junction's share is vt
+        const Mask over = open > turn;
+        Pair x = over ? turn + vt * log (over ? 1.0 + (open - turn) / vt : both (1.0)) : open;
+        Mask there = ~conducts;
+        for (int i = 0; i < 30 && ! all (there); ++i)
         {
-            const double share = w * std::exp ((x - knee) / vt), move = (x + share - open) / (1.0 + share / vt);
-            x -= move;
-            if (std::abs (move) < 1.0e-9)
-                break;
+            const Pair share = w * exp ((x - knee) / vt), move = (x + share - open) / (1.0 + share / vt);
+            x -= there ? both (0.0) : move;
+            there |= magnitude (move) < 1.0e-9;
         }
         junction = node;
-        drawn = is * std::exp ((x - knee) / vt);
+        drawn = conducts ? is * exp ((x - knee) / vt) : both (0.0);
         for (int m = 0; m < held; ++m)
             q[m] -= byDrawn (m, node) * drawn;
     }
 
     // Of the sample just stepped.
-    double volts (int node) const
+    Volts volts (int node) const
     {
         if (node == 0)
             return driven;
-        double sum = fromDriven[node] * driven - inverse[node][junction] * drawn;
+        Volts sum = fromDriven[node] * driven - inverse[node][junction] * drawn;
         for (int m = 0; m < maxHeld; ++m)
             sum += sees[node][m] * was[m];
         return sum;
     }
 
-    double amps (int part) const   // from its first node to its second
+    Volts amps (int part) const   // from its first node to its second
     {
         const auto& p = parts[part];
-        return p.y * (volts (p.from) - (p.to >= 0 ? volts (p.to) : 0.0) - (p.slot >= 0 ? was[p.slot] : 0.0));
+        return p.y * (volts (p.from) - (p.to >= 0 ? volts (p.to) : Volts {}) - (p.slot >= 0 ? was[p.slot] : Volts {}));
     }
 
 private:
     // What a capacitor holds less per amp taken out of `node`.
-    double byDrawn (int m, int node) const
+    Volts byDrawn (int m, int node) const
     {
         const auto& p = parts[capacitor[m]];
-        return twice[m] * ((p.from >= 1 ? inverse[p.from][node] : 0.0) - (p.to >= 1 ? inverse[p.to][node] : 0.0));
+        return twice[m] * ((p.from >= 1 ? inverse[p.from][node] : Volts {}) - (p.to >= 1 ? inverse[p.to][node] : Volts {}));
     }
 
     void solve()
     {
         stale = false;
-        double g[maxNodes][maxNodes] {};
+        Volts g[maxNodes][maxNodes] {};
         for (int k = 0; k < count; ++k)
         {
             auto& p = parts[k];
-            p.half = p.farads > 0.0 ? 0.5 / (p.farads * rate) : 0.0;
+            p.half = p.slot >= 0 ? 0.5 / (p.farads * rate) : Volts {};
             p.y = 1.0 / (p.ohms + p.half);
             g[p.from][p.from] += p.y;
             if (p.to >= 0)
@@ -145,14 +169,14 @@ private:
         // diagonal leads and no rows need swapping.
         for (int i = 1; i < nodes; ++i)
             for (int j = 1; j < nodes; ++j)
-                inverse[i][j] = i == j ? 1.0 : 0.0;
-        double a[maxNodes][maxNodes];
+                inverse[i][j] = Volts {} + (i == j ? 1.0 : 0.0);
+        Volts a[maxNodes][maxNodes];
         for (int i = 1; i < nodes; ++i)
             for (int j = 1; j < nodes; ++j)
                 a[i][j] = g[i][j];
         for (int c = 1; c < nodes; ++c)
         {
-            const double scale = 1.0 / a[c][c];
+            const Volts scale = 1.0 / a[c][c];
             for (int j = 1; j < nodes; ++j)
             {
                 a[c][j] *= scale;
@@ -162,7 +186,7 @@ private:
             {
                 if (i == c)
                     continue;
-                const double f = a[i][c];
+                const Volts f = a[i][c];
                 for (int j = 1; j < nodes; ++j)
                 {
                     a[i][j] -= f * a[c][j];
@@ -170,11 +194,11 @@ private:
                 }
             }
         }
-        double weight[maxNodes] {};   // of a current into each node, how much comes out of the driven one
+        Volts weight[maxNodes] {};   // of a current into each node, how much comes out of the driven one
         taken = g[0][0];
         for (int i = 1; i < nodes; ++i)
         {
-            fromDriven[i] = 0.0;
+            fromDriven[i] = Volts {};
             for (int j = 1; j < nodes; ++j)
             {
                 fromDriven[i] -= inverse[i][j] * g[j][0];
@@ -187,7 +211,7 @@ private:
         // A capacitor with what is in series with it is a conductance `y` and a voltage `q` it holds against the
         // current: its own voltage and half a sample of its current. Its current is then y times (the volts
         // across the part less q), and q moves on by twice `half` times that current.
-        fromDriven[0] = 1.0;
+        fromDriven[0] = Volts {} + 1.0;
         for (int k = 0; k < count; ++k)
         {
             const auto& p = parts[k];
@@ -195,44 +219,48 @@ private:
                 continue;
             capacitor[p.slot] = k;
             twice[p.slot] = 2.0 * p.half * p.y;
-            sees[0][p.slot] = 0.0;
+            sees[0][p.slot] = Volts {};
             for (int i = 1; i < nodes; ++i)   // the volts it puts on each node
-                sees[i][p.slot] = p.y * ((p.from >= 1 ? inverse[i][p.from] : 0.0) - (p.to >= 1 ? inverse[i][p.to] : 0.0));
-            pushes[p.slot] = p.y * ((p.from == 0 ? 1.0 : 0.0) - (p.to == 0 ? 1.0 : 0.0) - (p.from >= 1 ? weight[p.from] : 0.0) + (p.to >= 1 ? weight[p.to] : 0.0));
+                sees[i][p.slot] = p.y * ((p.from >= 1 ? inverse[i][p.from] : Volts {}) - (p.to >= 1 ? inverse[i][p.to] : Volts {}));
+            pushes[p.slot] = p.y * ((p.from == 0 ? 1.0 : 0.0) - (p.to == 0 ? 1.0 : 0.0) - (p.from >= 1 ? weight[p.from] : Volts {}) + (p.to >= 1 ? weight[p.to] : Volts {}));
         }
         for (int m = 0; m < held; ++m)
         {
             const auto& p = parts[capacitor[m]];
             for (int k = 0; k < held; ++k)
-                onward[m][k] = twice[m] * (sees[p.from][k] - (p.to >= 0 ? sees[p.to][k] : 0.0));
+                onward[m][k] = twice[m] * (sees[p.from][k] - (p.to >= 0 ? sees[p.to][k] : Volts {}));
             onward[m][m] += 1.0 - twice[m];
-            byDriven[m] = twice[m] * (fromDriven[p.from] - (p.to >= 0 ? fromDriven[p.to] : 0.0));
+            byDriven[m] = twice[m] * (fromDriven[p.from] - (p.to >= 0 ? fromDriven[p.to] : Volts {}));
         }
     }
 
-    struct Part { int from = 0, to = -1; double ohms = 0.0, farads = 0.0; int slot = -1; double half = 0.0, y = 0.0; };
+    struct Part { int from = 0, to = -1; double ohms = 0.0; Volts farads {}; int slot = -1; Volts half {}, y {}; };
     Part parts[maxParts];
     int count = 0, nodes = 1, held = 0, junction = 1;   // `held`: how many parts hold something
     bool stale = false;
-    double rate = 384000.0, taken = 0.0, driven = 0.0, drawn = 0.0;
-    double inverse[maxNodes][maxNodes] {}, fromDriven[maxNodes] {}, sees[maxNodes][maxHeld] {};
-    double q[maxHeld] {}, was[maxHeld] {}, pushes[maxHeld] {}, twice[maxHeld] {}, byDriven[maxHeld] {}, onward[maxHeld][maxHeld] {};
+    double rate = 384000.0;
+    Volts taken {}, driven {}, drawn {};
+    Volts inverse[maxNodes][maxNodes] {}, fromDriven[maxNodes] {}, sees[maxNodes][maxHeld] {};
+    Volts q[maxHeld] {}, was[maxHeld] {}, pushes[maxHeld] {}, twice[maxHeld] {}, byDriven[maxHeld] {}, onward[maxHeld][maxHeld] {};
     int capacitor[maxHeld] {};
 };
 
-// The overdrive pedal with its effect on, one channel, in volts and amps of the real parts. Its three amplifiers
+using Network = NetworkOf<double, 6>;
+
+// The overdrive pedal with its effect on, both channels at once, in volts and amps of the real parts. Its three amplifiers
 // have no memory at audio frequencies: each is the pair's two square laws on their shared resistor, solved in
 // closed form, and the PNP's current against the first FET's drain current from a table made at start-up. The
-// feedback round each is closed sample by sample; everything linear around them is a Network.
+// feedback round each is closed sample by sample; everything linear around them is a network.
+// Each solver goes on until both sides are there; the one that is there first stays where it is.
 struct Overdrive
 {
     double trim = circuit::odTrim;   // RT-1's wiper, 0 to 1 of its track. The tests turn it.
-    double capacitors = 1.0;         // every capacitor times this: a second unit inside its tolerances
+    Pair capacitors { 1.0, 1.0 };    // every capacitor of a side times this: a second unit inside its tolerances
 
     void prepare (double sampleRate)
     {
         using namespace circuit;
-        const double k = capacitors;
+        const Pair k = capacitors;
         fade = 1.0 - std::exp (-1.0 / (odSwitchSeconds * sampleRate));
         // INPUT to Q5's gate.
         in = {};
@@ -332,23 +360,25 @@ struct Overdrive
         hardTarget = target;
     }
 
+    double process (double volts) { return process (both (volts))[0]; }
+
     // Volts at INPUT to volts at OUTPUT.
-    double process (double volts)
+    Pair process (Pair volts)
     {
         using namespace circuit;
         in.history();
         in.step (volts);
         // The input FET as a follower: its square law against what its source feeds, a quadratic.
-        const double pushed = feed.history(), takes = feed.conductance();
-        const double stay = followerOver + in.volts (1);   // its volts above pinch-off if the source did not move
-        const double room = followerAmps + takes * stay - pushed;
-        feed.step (room > 0.0 ? stay - (-takes + std::sqrt (takes * takes + 4.0 * odFetBeta * room)) / (2.0 * odFetBeta)
+        const Pair pushed = feed.history(), takes = feed.conductance();
+        const Pair stay = followerOver + in.volts (1);   // its volts above pinch-off if the source did not move
+        const Pair room = followerAmps + takes * stay - pushed;
+        feed.step (room > 0.0 ? stay - (-takes + root (takes * takes + 4.0 * odFetBeta * greatest (room, both (0.0)))) / (2.0 * odFetBeta)
                               : (pushed - followerAmps) / takes);   // shut: the source is where its resistors leave it
 
         hard += fade * (hardTarget - hard);
         if (std::abs (hardTarget - hard) < 1.0e-4)
             hard = hardTarget;
-        double mixed = 0.0;
+        Pair mixed {};
         if (hard > 0.0)
         {
             // Stage B's gate is a junction onto its first FET's channel, a diode under the supply. Driven hard,
@@ -373,8 +403,10 @@ struct Overdrive
     struct Rest { double follower, bias, a, b, c; };
     Rest rest() const { return atRest; }
 
+    int lost() const { return a.lost + b.lost + c.lost; }   // for the tests, which want none
+
     // One amplifier's collector current, its two inputs and its output held: for the tests.
-    static double amplifierAmps (double supply, double plus, double minus, double out) { return amplifier (supply, plus, minus, out).amps; }
+    static double amplifierAmps (double supply, double plus, double minus, double out) { return amplifier (supply, both (plus), both (minus), both (out)).amps[0]; }
 
 private:
     // The output follower Q2 between its base's resistors and its emitter's: its gain, and what its base takes.
@@ -389,7 +421,7 @@ private:
     {
         static constexpr int steps = 4000;
         static constexpr double step = 0.5e-6;
-        struct Point { double amps, slope, volts, voltsSlope; };
+        struct Point { Pair amps, slope, volts, voltsSlope; };
 
         Pnp()
         {
@@ -408,20 +440,20 @@ private:
                     if (std::abs (move) < 1.0e-15)
                         break;
                 }
-                amps[k] = odPnpIs * std::exp (e / vt);
-                volts[k] = e;
+                table[k] = { odPnpIs * std::exp (e / vt), e };
             }
         }
 
-        Point at (double into) const
+        Point at (Pair into) const
         {
-            const double x = std::clamp (into / step, 0.0, (double) steps);
-            const int k = piece (x, steps - 1);
-            const double da = amps[k + 1] - amps[k], dv = volts[k + 1] - volts[k];
-            return { amps[k] + (x - k) * da, da / step, volts[k] + (x - k) * dv, dv / step };
+            const Pair x = within (into / step, 0.0, steps);
+            const int l = piece (x[0], steps - 1), r = piece (x[1], steps - 1);
+            const Pair left = table[l], right = table[r], leftOn = table[l + 1] - left, rightOn = table[r + 1] - right, on = x - Pair { (double) l, (double) r };
+            const Pair da { leftOn[0], rightOn[0] }, dv { leftOn[1], rightOn[1] };
+            return { Pair { left[0], right[0] } + on * da, da / step, Pair { left[1], right[1] } + on * dv, dv / step };
         }
 
-        double amps[steps + 1], volts[steps + 1];
+        Pair table[steps + 1];   // here not left and right, but the current and the volts
     };
 
     static const Pnp& pnp()
@@ -431,23 +463,21 @@ private:
     }
 
     // An amplifier's collector current, and what a volt at the feedback input and a volt at the output do to it.
-    struct Amps { double amps, perMinus, perOut, under; };   // under: the first FET's drain, in volts under the supply
-    static Amps amplifier (double supply, double plus, double minus, double out)
+    struct Amps { Pair amps, perMinus, perOut, under; };   // under: the first FET's drain, in volts under the supply
+    static Amps amplifier (double supply, Pair plus, Pair minus, Pair out)
     {
         using namespace circuit;
         // The pair: each FET's current is odFetBeta times the square of its volts above pinch-off, and the two
         // together are what the shared resistor takes at the sources' voltage.
-        const double g = 1.0 / odRtail, reach = plus + odFetPinch, apart = plus - minus;
-        const double b = g - 2.0 * odFetBeta * apart, under = b * b - 8.0 * odFetBeta * (odFetBeta * apart * apart - reach * g);
-        const double both = under > 0.0 ? (-b + std::sqrt (under)) / (4.0 * odFetBeta) : -1.0;
-        double over = 0.0, perMinus = 0.0;   // the first FET's volts above pinch-off, and its current per volt at the other's gate
-        if (both > 0.0 && both > apart)
-        {
-            over = both;
-            perMinus = -4.0 * odFetBeta * odFetBeta * over * (over - apart) / (2.0 * odFetBeta * (2.0 * over - apart) + g);
-        }
-        else if (apart > 0.0 && reach > 0.0)   // the second FET is shut
-            over = (-g + std::sqrt (g * g + 4.0 * odFetBeta * reach * g)) / (2.0 * odFetBeta);
+        const double g = 1.0 / odRtail;
+        const Pair none = both (0.0), reach = plus + odFetPinch, apart = plus - minus;
+        const Pair b = g - 2.0 * odFetBeta * apart, under = b * b - 8.0 * odFetBeta * (odFetBeta * apart * apart - reach * g);
+        const Pair shared = under > 0.0 ? (root (greatest (under, none)) - b) / (4.0 * odFetBeta) : both (-1.0);
+        const Mask two = (shared > 0.0) & (shared > apart), one = ~two & (apart > 0.0) & (reach > 0.0);   // one: the second FET is shut
+        Pair over = two ? shared : none;   // the first FET's volts above pinch-off
+        const Pair perMinus = two ? -4.0 * odFetBeta * odFetBeta * over * (over - apart) / (2.0 * odFetBeta * (2.0 * over - apart) + g) : none;   // its current per volt at the other's gate
+        if (any (one))
+            over = one ? (root (g * g + 4.0 * odFetBeta * greatest (reach, none) * g) - g) / (2.0 * odFetBeta) : over;
         // ponytail: the first FET is taken as never short of drain voltage. It is, with its gate within a volt
         // of the supply, and by then the PNP is hard on whichever law the FET follows.
         //
@@ -455,39 +485,48 @@ private:
         // base: for the same base voltage the base then takes `more` times the current, which on the table is
         // the same as a little more current into it and a base voltage that much lower. How near the supply the
         // collector stops depends on how hard the base is driven, so a stage leaves its clipping gradually.
-        const double vt = 0.5 * twoVt, below = supply - out;
-        if (below >= 0.8)   // nothing of that yet: what follows with back and lower at nothing and more at one
+        const double vt = 0.5 * twoVt;
+        const Pair below = supply - out;
+        const Mask near = below < 0.8;   // further off nothing of that yet: back and lower at nothing and more at one
+        Pair back = none, more = both (1.0), lower = none;
+        if (any (near))
         {
-            const auto p = pnp().at (odFetBeta * over * over);
-            const double early = 1.0 + (below - p.volts) / odPnpVaf;
-            return { p.amps * early, (p.slope * early - p.amps * p.voltsSlope / odPnpVaf) * perMinus, -p.amps / odPnpVaf, p.volts };
+            back = near ? exp (-below / vt) : none;
+            more = 1.0 + odPnpBf * back / odPnpBr;
+            lower = vt * log (more);
         }
-        const double back = std::exp (-below / vt), more = 1.0 + odPnpBf * back / odPnpBr, lower = vt * std::log (more);
         const auto p = pnp().at (odFetBeta * over * over + lower / odRdrain);
-        const double early = 1.0 + (below - p.volts + lower) / odPnpVaf;
-        const double shape = (1.0 - back) * early - back / odPnpBr;
+        const Pair early = 1.0 + (below - p.volts + lower) / odPnpVaf;
+        const Amps far { p.amps * early, (p.slope * early - p.amps * p.voltsSlope / odPnpVaf) * perMinus, -p.amps / odPnpVaf, p.volts };
+        if (! any (near))
+            return far;
+        const Pair perMore = 1.0 / more, shape = (1.0 - back) * early - back / odPnpBr;
         // Per volt the output falls:
-        const double turned = (more - 1.0) / more, lowerSlope = turned * (1.0 - p.voltsSlope / odRdrain);
-        const double shapeSlope = back / vt * (early + 1.0 / odPnpBr) + (1.0 - back) * (1.0 - lowerSlope) / odPnpVaf;
-        const double perBelow = (-p.slope * turned / odRdrain * shape + p.amps * shape * turned / vt + p.amps * shapeSlope) / more;
-        const double perInto = (p.slope * shape - p.amps * (1.0 - back) * p.voltsSlope / odPnpVaf) / more;
-        return { p.amps * shape / more, perInto * perMinus, -perBelow, p.volts - lower };
+        const Pair turned = (more - 1.0) * perMore, lowerSlope = turned * (1.0 - p.voltsSlope / odRdrain);
+        const Pair shapeSlope = back / vt * (early + 1.0 / odPnpBr) + (1.0 - back) * (1.0 - lowerSlope) / odPnpVaf;
+        const Pair perBelow = (-p.slope * turned / odRdrain * shape + p.amps * shape * turned / vt + p.amps * shapeSlope) * perMore;
+        const Pair perInto = (p.slope * shape - p.amps * (1.0 - back) * p.voltsSlope / odPnpVaf) * perMore;
+        return { near ? p.amps * shape * perMore : far.amps, near ? perInto * perMinus : far.perMinus, near ? -perBelow : far.perOut, near ? p.volts - lower : far.under };
     }
 
+    template <int capacitors>
     struct Stage
     {
-        Network load;                // what hangs on the output: node 0
+        NetworkOf<Pair, capacitors> load;   // what hangs on the output: node 0
         double acrossOhms = 1.0e-3;  // the resistor from the output to the feedback input
+        bool turned = true;          // that or the load has changed since the last sample
         double rest = 0.0;           // the output's voltage with nothing playing
-        double channel = 0.0;        // the first FET's drain: where its gate conducts to
+        Pair channel {};             // the first FET's drain: where its gate conducts to
+        int lost = 0;                // samples whose answer was not found in sixty rounds
 
-        void prepare (double sampleRate, double supplyVolts, double biasVolts, double legOhms, double legFarads, double acrossFarads, bool withDiodes, double restSiemens)
+        void prepare (double sampleRate, double supplyVolts, double biasVolts, double legOhms, Pair legFarads, Pair acrossFarads, bool withDiodes, double restSiemens)
         {
             supply = supplyVolts;
             bias = biasVolts;
             diodes = withDiodes;
             legHalf = 0.5 / (legFarads * sampleRate);
-            legY = 1.0 / (legOhms + legHalf);
+            perLeg = legOhms + legHalf;
+            legY = 1.0 / perLeg;
             acrossY = 2.0 * acrossFarads * sampleRate;
             load.prepare (sampleRate);
             // At rest no current flows in the feedback resistor: the feedback input is at the output's voltage,
@@ -496,7 +535,7 @@ private:
             for (int i = 0; i < 60; ++i)
             {
                 const double v = 0.5 * (lo + hi);
-                (amplifier (supply, bias, v, v).amps > v * restSiemens ? lo : hi) = v;
+                (amplifierAmps (supply, bias, v, v) > v * restSiemens ? lo : hi) = v;
             }
             rest = 0.5 * (lo + hi);
             restAmps = rest * restSiemens;
@@ -506,70 +545,84 @@ private:
         void reset()
         {
             load.reset();
-            legHeld = legAmps = across = acrossAmps = before = 0.0;
-            channel = supply - amplifier (supply, bias, rest, rest).under;
+            legHeld = legAmps = across = acrossAmps = before = needs = needsStep = stopStep = both (0.0);
+            stops = both (0.08);
+            follows = stuck = Mask {};
+            channel = supply - amplifier (supply, both (bias), both (rest), both (rest)).under;
         }
 
         // The signal input's volts from rest to the output's, which the load is then to be stepped with.
-        double process (double signal)
+        Pair process (Pair signal)
         {
             using namespace circuit;
-            const double plus = bias + signal, nvt = odDiodeN * 0.5 * twoVt;
-            const double legBack = legY * (legHeld + legHalf * legAmps), acrossBack = acrossY * across + acrossAmps;
-            const double y = 1.0 / acrossOhms + acrossY, pushed = load.history(), takes = load.conductance();
-            double through = 0.0, minus = 0.0, output = 0.0, minusSlope = 0.0;
-            // What the PNP gives less what its output node takes, against the volts across the feedback resistor
-            // (output above feedback input). Falling, so there is one answer.
-            const auto shortBy = [&] (double v, double& slope)
+            const Pair none = both (0.0), plus = bias + signal, legBack = legY * (legHeld + legHalf * legAmps), acrossBack = acrossY * across + acrossAmps;
+            const Pair pushed = load.history(), takes = load.conductance();
+            if (turned)
             {
-                double throughSlope = y;
-                through = y * v - acrossBack;
-                if (diodes)   // two in series one way, one the other
-                {
-                    const double up = odDiodeIs * std::exp (v / (2.0 * nvt)), down = odDiodeIs * std::exp (-v / nvt);
-                    through += up - down;
-                    throughSlope += up / (2.0 * nvt) + down / nvt;
-                }
-                minus = (through + legBack) / legY;
-                output = minus + v;
-                minusSlope = throughSlope / legY;
-                const auto amp = amplifier (supply, plus, rest + minus, rest + output);
-                channel = supply - amp.under;
-                slope = amp.perMinus * minusSlope + (amp.perOut - takes) * (minusSlope + 1.0) - throughSlope;
-                return amp.amps - restAmps - through - takes * output + pushed;
-            };
-            double slope = 0.0, lo = -2.0 * supply, hi = 2.0 * supply;
-            if (diodes)
-            {
-                lo = -0.9;
-                hi = 1.8;
+                turned = false;
+                y = 1.0 / acrossOhms + acrossY;
+                perY = 1.0 / y;
+                perSpread = 1.0 / (legY + y);
+                perShut = 1.0 / (y + takes * (y * perLeg + 1.0));
             }
-            else   // no further than the supply itself: there the PNP gives nothing
-                hi = ((supply - rest) * legY + acrossBack - legBack) / (legY + y);
-            // Newton from where the last two samples' answers point, kept between a point known to be under the
-            // answer and one over it. Within a microvolt the rest of the way is a straight line and needs no
+            // The answer lies between these. Without diodes no further up than the supply itself: there the PNP gives nothing.
+            Pair lo = both (diodes ? -0.9 : -2.0 * supply), hi = diodes ? both (1.8) : ((supply - rest) * legY + acrossBack - legBack) * perSpread;
+            const Pair start = least (greatest (startFrom (signal, legBack, acrossBack, pushed, takes), lo), hi);
+            before = across;
+
+            // Newton on what the PNP gives less what its output node takes, against the volts across the feedback resistor
+            // (output above feedback input). Falling, so there is one answer: it is kept between a point known to be under it
+            // and one over it, and where a step turns back by more than half of the last one the middle between them is next: the curve is
+            // flat on one side of a PNP that is about to shut and steep on the other, and Newton can go to and fro there for ever. Within a microvolt the rest of the way is a straight line and needs no
             // further look at the amplifier: what that leaves is the square of the step over a junction's 26 mV,
             // some 1e-10 V. A microvolt of the output, that is: with DRIVE at zero the resistor is the pot's last
             // milliohm, and a microvolt across it is volts at the output.
-            double v = std::clamp (2.0 * across - before, lo, hi);
-            before = across;
+            Pair v = start, minus = none, gives = none, went = none;
+            Mask there {};
             for (int i = 0;; ++i)
             {
-                const double f = shortBy (v, slope), move = -f / slope;
-                if (std::abs (move) * (1.0 + minusSlope) < 1.0e-6)
+                Pair through = y * v - acrossBack, throughSlope = y;
+                if (diodes)
                 {
-                    v += move;
-                    minus += minusSlope * move;
-                    output = minus + v;
+                    const auto d = pairOfDiodes (v);
+                    through += d.amps;
+                    throughSlope += d.slope;
+                }
+                const Pair at = (through + legBack) * perLeg, atSlope = throughSlope * perLeg, output = at + v;
+                const auto amp = amplifier (supply, plus, rest + at, rest + output);
+                const Pair slope = amp.perMinus * atSlope + (amp.perOut - takes) * (atSlope + 1.0) - throughSlope;
+                const Pair f = amp.amps - restAmps - through - takes * output + pushed, move = -f / slope;
+                const Mask near = magnitude (move) * (1.0 + atSlope) < 1.0e-6;
+                lo = f > 0.0 ? v : lo;
+                hi = f > 0.0 ? hi : v;
+                const Pair last = near ? move : none;
+                minus = at + atSlope * last;   // for a side that is there the same again, since its v stays
+                across = v + last;
+                channel = supply - amp.under;
+                gives = amp.amps;
+                there |= near | ((hi - lo) * (1.0 + atSlope) < 1.0e-6);   // or as near as it gets
+                if (all (there))
+                    break;
+                if (i == 59)
+                {
+                    ++lost;
                     break;
                 }
-                (f > 0.0 ? lo : hi) = v;
-                if (i == 59 || (hi - lo) * (1.0 + minusSlope) < 1.0e-6)   // as near as it gets: what was just worked out is for this v
-                    break;
-                v = v + move > lo && v + move < hi ? v + move : 0.5 * (lo + hi);
+                const Pair next = v + move;
+                const Mask good = (next > lo) & (next < hi) & ((move * went >= 0.0) | (magnitude (move) < 0.5 * magnitude (went)));
+                went = there ? none : good ? move : 0.5 * (lo + hi) - v;
+                v += went;
             }
-            across = v;
-            const double leg = legY * minus - legBack;
+            const Pair output = minus + across, below = supply - rest - output, need = signal - minus;
+            const Mask stuckNow = below < 0.15, followsNow = (below > 0.4) & (gives > 2.0e-5);
+            stopStep = stuck & stuckNow ? below - stops : none;
+            stops = stuckNow ? below : stops;
+            needsStep = follows & followsNow ? need - needs : none;
+            needs = followsNow ? need : needs;
+            stuck = stuckNow;
+            follows = followsNow;
+
+            const Pair leg = legY * minus - legBack;
             legHeld += legHalf * (leg + legAmps);
             legAmps = leg;
             acrossAmps = acrossY * across - acrossBack;
@@ -577,19 +630,66 @@ private:
         }
 
     private:
-        double supply = 0.0, bias = 0.0, restAmps = 0.0, legHalf = 0.0, legY = 0.0, acrossY = 0.0;
+        static constexpr double diodeVolts = circuit::odDiodeN * 0.5 * circuit::twoVt;
+
+        struct Diodes { Pair amps, slope; };
+        static Diodes pairOfDiodes (Pair v)   // two in series one way, one the other
+        {
+            const Pair grown = exp (v / (2.0 * diodeVolts)), up = circuit::odDiodeIs * grown, down = circuit::odDiodeIs / (grown * grown);
+            return { up - down, up / (2.0 * diodeVolts) + down / diodeVolts };
+        }
+
+        // Where to begin. The last answers say little about this one when the stage swings from end to end within two samples; the
+        // signal does. A stage is in one of three states: it follows its input, and its two inputs are as far apart as
+        // they were (and go on moving apart as they did); it is stuck under the supply, as far from it as it was; or its PNP is
+        // shut, and the output is where the resistors leave it. All three are straight lines, and the middle one of them it is.
+        Pair startFrom (Pair signal, Pair legBack, Pair acrossBack, Pair pushed, Pair takes) const
+        {
+            const Pair fed = legY * (signal - needs - needsStep) - legBack + acrossBack;
+            if (! diodes)
+            {
+                const Pair full = ((supply - rest - greatest (stops + stopStep, both (0.02))) * legY + acrossBack - legBack) * perSpread;
+                const Pair shut = (pushed - restAmps + acrossBack - takes * (legBack - acrossBack) * perLeg) * perShut;
+                return greatest (least (fed * perY, full), shut);
+            }
+            // With diodes the first is a curve; the amplifier with them stays clear of the other two.
+            Pair v = within (2.0 * across - before, -0.9, 1.8);
+            Mask there {};
+            for (int i = 0; i < 4 && ! all (there); ++i)
+            {
+                const auto d = pairOfDiodes (v);
+                Pair move = (fed - y * v - d.amps) / (y + d.slope);
+                const Pair far = magnitude (move), scale = move > 0.0 ? both (2.0 * diodeVolts) : both (diodeVolts);
+                // Not thrown far up an exponential: beyond that it is let climb by the logarithm.
+                if (const Mask leaps = (far > 2.0 * scale) & (move > 0.0 ? v + move > 0.5 : v + move < -0.25); any (leaps))
+                {
+                    const Pair climbs = scale * log (1.0 + far / scale);
+                    move = leaps ? (move > 0.0 ? climbs : -climbs) : move;
+                }
+                v += there ? both (0.0) : move;
+                there |= far < 1.0e-4;
+            }
+            return v;
+        }
+
+        double supply = 0.0, bias = 0.0, restAmps = 0.0;
         bool diodes = false;
-        double legHeld = 0.0, legAmps = 0.0;        // the capacitor in the leg from the feedback input to ground, and the leg's current
-        double across = 0.0, acrossAmps = 0.0;      // volts across the feedback resistor, and the current in the capacitor beside it
-        double before = 0.0;                        // those volts a sample earlier
+        Pair legHalf {}, perLeg {}, legY {}, acrossY {}, y {}, perY {}, perSpread {}, perShut {};
+        Pair legHeld {}, legAmps {};        // the capacitor in the leg from the feedback input to ground, and the leg's current
+        Pair across {}, acrossAmps {};      // volts across the feedback resistor, and the current in the capacitor beside it
+        Pair before {};                     // those volts a sample earlier
+        Pair needs {}, needsStep {};        // how far the feedback input was under the signal when the stage last followed it, and how much further than a sample before
+        Pair stops {}, stopStep {};         // how far under the supply the output was when it was last stuck there, and the same
+        Mask follows {}, stuck {};
     };
 
     // From the node behind a switch on: R54, TONE with C35 and C39, LEVEL, R62 and C4, the switch Q3, C5 and the
     // output follower's base. The last node, five on, is that base.
-    void behind (Network& net, int node, int* potParts)
+    template <class Net>
+    void behind (Net& net, int node, int* potParts)
     {
         using namespace circuit;
-        const double k = capacitors;
+        const Pair k = capacitors;
         net.add (node, -1, odR54, 0.0);
         potParts[0] = net.add (node, node + 1, odTonePot, k * odC35);
         potParts[1] = net.add (node + 1, -1, odTonePot, k * odC39);
@@ -610,18 +710,22 @@ private:
         // and terminal 3); TONE and LEVEL are dividers, terminal 3 the clockwise end.
         const double track = (std::pow (odDriveTaper, gain) - 1.0) / (odDriveTaper - 1.0);
         a.acrossOhms = c.acrossOhms = odDrivePot * track + odPotEnd;
-        for (auto* way : { &b, &c })
+        const auto turn = [this] (auto& way, const int* parts)
         {
-            const int* parts = way == &b ? bParts : cParts;
-            way->load.set (parts[0], odTonePot * (1.0 - tone) + odPotEnd);
-            way->load.set (parts[1], odTonePot * tone + odPotEnd);
-            way->load.set (parts[2], odLevelPot * (1.0 - volume) + odPotEnd);
-            way->load.set (parts[3], odLevelPot * volume + odPotEnd);
-        }
+            way.load.set (parts[0], odTonePot * (1.0 - tone) + odPotEnd);
+            way.load.set (parts[1], odTonePot * tone + odPotEnd);
+            way.load.set (parts[2], odLevelPot * (1.0 - volume) + odPotEnd);
+            way.load.set (parts[3], odLevelPot * volume + odPotEnd);
+        };
+        turn (b, bParts);
+        turn (c, cParts);
+        a.turned = b.turned = c.turned = true;
     }
 
-    Network in, feed, out;
-    Stage a, b, c;
+    NetworkOf<Pair, 1> in, out;
+    NetworkOf<Pair, 4> feed;
+    Stage<3> a;
+    Stage<6> b, c;
     int toA = 0, toC = 0, bParts[4] {}, cParts[4] {};
     double gain = 0.5, tone = 0.5, volume = 1.0, hard = 0.0, hardTarget = 0.0, fade = 1.0;
     double followerOver = 0.0, followerAmps = 0.0;

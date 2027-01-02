@@ -1,0 +1,38 @@
+* A tone that jumps up by 20 dB for a tenth of a second: 20:1 with both times fastest, 4:1 with both in the middle, and all
+* four buttons in. The signal behind the amplifier and the control voltage.
+.param k4 = 1g
+.param k8 = 1g
+.param k12 = 1g
+.param k20 = 0.05
+.param side = 0.05
+.param nofet = 0
+.param att = 1
+.param rel = 1
+Vlow in mid SIN(0 0.05 1k)
+Bhigh mid 0 V = (time > 0.05 && time < 0.15) ? 0.45*sin(6.283185307179586*1000*time) : 0
+.include fet_core.inc
+.control
+set wr_singlescale
+set wr_vecnames
+tran 20u 300m 0 2u
+linearize v(po2) v(cv)
+wrdata ref/fet_burst_fast.txt v(po2) v(cv)
+alterparam k20 = 1g
+alterparam k4 = 0.05
+alterparam att = 0.5
+alterparam rel = 0.7
+reset
+tran 20u 300m 0 2u
+linearize v(po2) v(cv)
+wrdata ref/fet_burst_middle.txt v(po2) v(cv)
+alterparam k8 = 0.05
+alterparam k12 = 0.05
+alterparam k20 = 0.05
+alterparam att = 1
+alterparam rel = 1
+reset
+tran 20u 300m 0 2u
+linearize v(po2) v(cv)
+wrdata ref/fet_burst_all.txt v(po2) v(cv)
+.endc
+.end

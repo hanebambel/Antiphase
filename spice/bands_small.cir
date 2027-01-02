@@ -1,0 +1,111 @@
+* The sixteen bands from the input to each band's output, small signals. Values from the unit's drawing, sheets 1 to 3.
+* The trimmer of every stage is turned until the stage is at its highest at the frequency the drawing gives it: what stands
+* behind the plus is the trimmer. Op-amps with a gain-bandwidth of 1 MHz (TL062), 3 MHz in front (TL072).
+.subckt amp minus out gbw=1meg
+G1 0 p 0 minus 1m
+R1 p 0 100meg
+C1 p 0 {1m/(6.2831853*gbw)}
+E1 out 0 p 0 1
+.ends
+* in, out; the input resistor, the one to ground with its trimmer, the one back, both capacitors
+.subckt stage in out ri=1k rg=1k rf=1k c=1n
+R1 in a {ri}
+R2 a 0 {rg}
+C1 a out {c}
+C2 a m {c}
+R3 m out {rf}
+X1 m out amp
+.ends
+Vin in 0 dc 0 ac 1
+R180 in j 180k
+C18 j k 0.18u
+R47 k n 4.7k
+R150 n drive 150k
+C22 n drive 22p
+X4 n drive amp gbw=3meg
+* under 100 Hz
+Ra1 drive l1 150k
+Ra2 l1 l2 150k
+Ca1 l1 l2 0.02u
+Xa l1 l2 amp
+Ra3 l2 l3 22k
+Ca2 l3 0 1u
+Ra4 l3 l4 2.2k
+Ca3 l4 0 1u
+Ca4 l4 l5 1u
+Ra5 l5 l6 3.3k
+Xb l6 b0 amp
+Ra6 l6 b0 220k
+Ra7 l6 l7 2.2k
+Ca19 l7 l8 0.18u
+Ca4a l7 l9 4.7u
+Ra8 l9 0 2.2k
+Ca20 l8 b0 0.18u
+Ra10 l8 0 1k
+* 150 Hz
+X1a drive s1a stage ri=91000 rg={680+488} rf=430000 c=68n
+X1b s1a s1b stage ri=15000 rg={470+437} rf=390000 c=47n
+X1c s1b b1 stage ri=10000 rg={220+488} rf=62000 c=180n
+* 250 Hz
+X2a drive s2a stage ri=120000 rg={470+382} rf=620000 c=33n
+X2b s2a s2b stage ri=39000 rg={330+567} rf=680000 c=22n
+X2c s2b b2 stage ri=33000 rg={150+565} rf=130000 c=68n
+* 350 Hz
+X3a drive s3a stage ri=180000 rg={680+488} rf=1000000 c=15n
+X3b s3a s3b stage ri=75000 rg={820+410} rf=1200000 c=10n
+X3c s3b b3 stage ri=39000 rg={330+610} rf=200000 c=33n
+* 500 Hz
+X4a drive s4a stage ri=220000 rg={470+561} rf=1200000 c=10n
+X4b s4a s4b stage ri=100000 rg={680+541} rf=1500000 c=6.8n
+X4c s4b b4 stage ri=75000 rg={470+628} rf=200000 c=22n
+* 630 Hz
+X5a drive s5a stage ri=240000 rg={680+387} rf=1500000 c=6.8n
+X5b s5a s5b stage ri=120000 rg={680+433} rf=1500000 c=5.6n
+X5c s5b b5 stage ri=91000 rg={470+475} rf=300000 c=15n
+* 800 Hz
+X6a drive s6a stage ri=240000 rg={470+516} rf=1500000 c=5.6n
+X6b s6a s6b stage ri=100000 rg={330+538} rf=1200000 c=5.6n
+X6c s6b b6 stage ri=100000 rg={680+549} rf=330000 c=10n
+* 1000 Hz
+X7a drive s7a stage ri=220000 rg={330+543} rf=1500000 c=4.7n
+X7b s7a s7b stage ri=100000 rg={330+462} rf=1200000 c=4.7n
+X7c s7b b7 stage ri=82000 rg={470+583} rf=240000 c=10n
+* 1300 Hz
+X8a drive s8a stage ri=240000 rg={330+457} rf=1500000 c=3.9n
+X8b s8a s8b stage ri=100000 rg={330+466} rf=1500000 c=3.3n
+X8c s8b b8 stage ri=120000 rg={820+491} rf=390000 c=5.6n
+* 1600 Hz
+X9a drive s9a stage ri=240000 rg={470+394} rf=1200000 c=3.3n
+X9b s9a s9b stage ri=100000 rg={680+426} rf=1500000 c=2.2n
+X9c s9b b9 stage ri=100000 rg={1000+481} rf=300000 c=4.7n
+* 2000 Hz
+X10a drive s10a stage ri=220000 rg={680+271} rf=1500000 c=2.2n
+X10b s10a s10b stage ri=91000 rg={470+366} rf=1200000 c=2.2n
+X10c s10b b10 stage ri=68000 rg={820+473} rf=220000 c=4.7n
+* 2600 Hz
+X11a drive s11a stage ri=220000 rg={680+342} rf=1800000 c=1.5n
+X11b s11a s11b stage ri=91000 rg={330+476} rf=1500000 c=1.5n
+X11c s11b b11 stage ri=150000 rg={1000+592} rf=470000 c=2.2n
+* 3500 Hz
+X12a drive s12a stage ri=180000 rg={680+392} rf=1000000 c=1.5n
+X12b s12a s12b stage ri=36000 rg={330+395} rf=820000 c=1.5n
+X12c s12b b12 stage ri=47000 rg={680+318} rf=180000 c=3.3n
+* 5000 Hz
+X13a drive s13a stage ri=150000 rg={680+420} rf=1000000 c=1n
+X13b s13a s13b stage ri=36000 rg={220+464} rf=820000 c=1n
+X13c s13b b13 stage ri=47000 rg={680+345} rf=180000 c=2.2n
+* 8000 Hz
+X14a drive s14a stage ri=82000 rg={470+206} rf=680000 c=1n
+X14b s14a s14b stage ri=22000 rg={100+179} rf=620000 c=1n
+X14c s14b b14 stage ri=24000 rg={330+295} rf=120000 c=2.2n
+* over 10000 Hz
+X15a drive s15a stage ri=56000 rg={330+199} rf=330000 c=1n
+X15b s15a s15b stage ri=8200 rg={100+35} rf=300000 c=1n
+X15c s15b b15 stage ri=10000 rg={100+387} rf=56000 c=2.2n
+.control
+set wr_singlescale
+set wr_vecnames
+ac dec 60 20 20k
+wrdata ref/bands_small.txt vr(b0) vi(b0) vr(b1) vi(b1) vr(b2) vi(b2) vr(b3) vi(b3) vr(b4) vi(b4) vr(b5) vi(b5) vr(b6) vi(b6) vr(b7) vi(b7) vr(b8) vi(b8) vr(b9) vi(b9) vr(b10) vi(b10) vr(b11) vi(b11) vr(b12) vi(b12) vr(b13) vi(b13) vr(b14) vi(b14) vr(b15) vi(b15)
+.endc
+.end

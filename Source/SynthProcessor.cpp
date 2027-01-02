@@ -70,6 +70,12 @@ static const Slider sliders[] = {
     { "pitchRelease", "Pitch Env Release", &SynthParams::pitchRelease, 0, 1, 0, 4 },
     { "pitchEnv", "Pitch Env Depth", &SynthParams::pitchEnv, 0, 1, 0, 4 },
     { "hold", "Hold", &SynthParams::hold, 0, 1, 0, 4 },
+    { "timbre", "Timbre", &SynthParams::timbre, 0, 1, 0.3f, 5 },
+    { "symmetry", "Symmetry", &SynthParams::symmetry, 0, 1, 0.5f, 5 },
+    { "order", "Order", &SynthParams::order, 0, 1, 0.5f, 5 },
+    { "timbreEnv", "Timbre Env", &SynthParams::timbreEnv, 0, 1, 0, 5 },
+    { "modPitch", "Mod Osc Frequency", &SynthParams::modPitch, -48, 48, 0, 5, 1 },
+    { "index", "Mod Index", &SynthParams::index, 0, 1, 0, 5 },
 };
 
 static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -77,7 +83,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     using Choice = juce::AudioParameterChoice;
     auto id = [] (const char* name) { return juce::ParameterID { name, 1 }; };
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    layout.add (std::make_unique<Choice> (id ("model"), "Model", juce::StringArray { "Mk 1", "Mk 2", "Mk 3", "Mk 4", "Mk 5", "Mk 6" }, 2),
+    layout.add (std::make_unique<Choice> (id ("model"), "Model", juce::StringArray { "Mk 1", "Mk 2", "Mk 3", "Mk 4", "Mk 5", "Mk 6", "Mk 7" }, 2),
                 std::make_unique<Choice> (id ("range"), "DCO Range", juce::StringArray { "16'", "8'", "4'" }, 1),
                 std::make_unique<Choice> (id ("saw"), "DCO Saw", juce::StringArray { "Off", "On" }, 1),
                 std::make_unique<Choice> (id ("pulse"), "DCO Pulse", juce::StringArray { "Off", "On" }, 0),
@@ -111,9 +117,9 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     add ("osc1Range", "Osc 1 Range", feet, 3);
     add ("osc2Range", "Osc 2 Range", feet, 3);
     add ("osc3Range", "Osc 3 Range", feet, 3);
-    add ("osc1Wave", "Osc 1 Wave", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2);
-    add ("osc2Wave", "Osc 2 Wave", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2);
-    add ("osc3Wave", "Osc 3 Wave", { "Triangle", "Rising saw", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2);
+    add ("osc1Wave", "Osc 1 Wave", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse", "Round saw" }, 2);
+    add ("osc2Wave", "Osc 2 Wave", { "Triangle", "Triangle-saw", "Saw", "Square", "Wide pulse", "Narrow pulse", "Round saw" }, 2);
+    add ("osc3Wave", "Osc 3 Wave", { "Triangle", "Rising saw", "Saw", "Square", "Wide pulse", "Narrow pulse", "Round saw" }, 2);
     add ("osc3Control", "Osc 3 Keyboard", { "Off", "On" }, 1);
     add ("oscMod", "Mod to Oscillators", { "Off", "On" }, 0);
     add ("filterMod", "Mod to Filter", { "Off", "On" }, 0);
@@ -149,24 +155,29 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     add ("osc1Feet", "Osc 1 Scale", { "32'", "16'", "8'", "4'" }, 2);
     add ("osc2Form", "Osc 2 Form", { "Saw", "Square", "Narrow pulse", "Ring" }, 0);
     add ("osc2Feet", "Osc 2 Scale", { "16'", "8'", "4'", "2'" }, 1);
+    // And Mk 7.
+    for (const auto& s : sliders)
+        if (s.since == 5)
+            slide (s);
+    since = 5;
+    add ("foldWave", "Folding Osc Wave", { "Shaped", "Sine", "Square" }, 0);
+    add ("modWave", "Mod Osc Wave", { "Triangle", "Square", "Saw" }, 0);
+    add ("modRange", "Mod Osc Range", { "Low", "High" }, 1);
+    add ("modKeys", "Mod Osc Keyboard", { "Off", "On" }, 1);
+    add ("lock", "Mod Osc Lock", { "Off", "On" }, 0);
+    add ("indexPitch", "Mod to Pitch of Folding Osc", { "Off", "On" }, 0);
+    add ("indexTimbre", "Mod to Timbre", { "Off", "On" }, 1);
+    add ("indexLevel", "Mod to Level", { "Off", "On" }, 0);
+    add ("gateMode", "Gate Mode", { "Gate", "Low-pass" }, 1);   // as the others start: the envelope turns the loudness
     return layout;
 }
 
 SynthProcessor::SynthProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      PresetBank (apvts, presets, (int) std::size (presets), "Antiphase Synth", ".antiphase"),
       apvts (*this, nullptr, "state", createLayout())
 {
-    // A preset stands for every parameter but the master tuning, which is the player's.
-    for (const auto& preset : presets)
-    {
-        std::map<juce::String, juce::String> named { { "model", preset.model } };
-        for (const auto& [id, text] : settingsOf (preset))
-            named[id] = text;
-        auto& all = programs.emplace_back();
-        for (auto* q : getParameters())
-            if (const auto id = static_cast<juce::AudioProcessorParameterWithID*> (q)->paramID; id != "tune")
-                all.push_back ({ q, named.count (id) > 0 ? q->getValueForText (named[id]) : q->getDefaultValue() });
-    }
+    readPresets();
 }
 
 bool SynthProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -207,6 +218,10 @@ SynthParams SynthProcessor::currentParams() const
     p.wheelPitch = choice ("wheelPitch"), p.wheelWidth = choice ("wheelWidth");
     p.unison = choice ("unison") > 0;
     p.osc1Form = choice ("osc1Form"), p.osc1Feet = choice ("osc1Feet"), p.osc2Form = choice ("osc2Form"), p.osc2Feet = choice ("osc2Feet");
+    p.foldWave = choice ("foldWave"), p.modWave = choice ("modWave");
+    p.modLow = choice ("modRange") == 0, p.modKeys = choice ("modKeys") > 0, p.lock = choice ("lock") > 0;
+    p.indexPitch = choice ("indexPitch") > 0, p.indexTimbre = choice ("indexTimbre") > 0, p.indexLevel = choice ("indexLevel") > 0;
+    p.lowpassOnly = choice ("gateMode") > 0;
     return p;
 }
 
@@ -241,7 +256,7 @@ void SynthProcessor::prepareToPlay (double sampleRate, int blockSize)
 
     previous = currentParams();
     const auto ready = [&] (auto& engine) { engine.setParams (previous); engine.prepare (sampleRate * (1 << doublings)); };
-    ready (synth), ready (mono), ready (five), ready (semi);
+    ready (synth), ready (mono), ready (five), ready (semi), ready (gated);
 }
 
 void SynthProcessor::reset()
@@ -252,11 +267,12 @@ void SynthProcessor::reset()
     mono.reset();
     five.reset();
     semi.reset();
+    gated.reset();
 }
 
 void SynthProcessor::midi (const juce::MidiMessage& m)
 {
-    const auto all = [this] (auto&& tell) { tell (synth); tell (mono); tell (five); tell (semi); };
+    const auto all = [this] (auto&& tell) { tell (synth); tell (mono); tell (five); tell (semi); tell (gated); };
     // No velocity: the instruments' keys are switches.
     if (m.isNoteOn())
         all ([&] (auto& s) { s.noteOn (m.getNoteNumber()); });
@@ -303,7 +319,7 @@ void SynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             now.*s.member = previous.*s.member + t * (target.*s.member - previous.*s.member);
         if (target.model > 0 || previous.model > 0)   // a switch there: nothing in between
             now.hpf = target.hpf;
-        const auto chosen = [&] (auto&& tell) { now.model == 5 ? tell (semi) : now.model == 4 ? tell (five) : now.model == 3 ? tell (mono) : tell (synth); };
+        const auto chosen = [&] (auto&& tell) { now.model == 6 ? tell (gated) : now.model == 5 ? tell (semi) : now.model == 4 ? tell (five) : now.model == 3 ? tell (mono) : tell (synth); };
         chosen ([&] (auto& engine) { engine.setParams (now); });
 
         scratch.clear();
@@ -340,110 +356,11 @@ void SynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         outputPeak[side] = juce::jmax (outputPeak[side].load(), buffer.getMagnitude (juce::jmin (side, outs - 1), 0, total));
 }
 
-int SynthProcessor::getNumPrograms() { return (int) std::size (presets); }
-
-const juce::String SynthProcessor::getProgramName (int index)
-{
-    return juce::isPositiveAndBelow (index, getNumPrograms()) ? presets[index].name : "";
-}
-
-void SynthProcessor::setCurrentProgram (int index)
-{
-    if (! juce::isPositiveAndBelow (index, getNumPrograms()))
-        return;
-    for (auto [q, value] : programs[(size_t) index])
-        q->setValueNotifyingHost (value);
-    program = index;
-    nowOwn ({}, {});
-}
-
-void SynthProcessor::nowOwn (const juce::String& name, Settings settings)
-{
-    const juce::ScopedLock lock (ownLock);
-    ownName = name;
-    ownSettings = std::move (settings);
-}
-
-juce::String SynthProcessor::presetName() const
-{
-    const juce::ScopedLock lock (ownLock);
-    return ownName.isNotEmpty() ? ownName : juce::String (presets[program].name);
-}
-
-bool SynthProcessor::atProgram() const
-{
-    const juce::ScopedLock lock (ownLock);
-    const auto& settings = ownName.isNotEmpty() ? ownSettings : programs[(size_t) program.load()];
-    return ! settings.empty() && std::all_of (settings.begin(), settings.end(), [] (const auto& s) { return std::abs (s.first->getValue() - s.second) <= 1.0e-4f; });
-}
-
-juce::StringArray SynthProcessor::ownPresets() const
-{
-    juce::StringArray names;
-    for (const auto& file : presetFolder.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, true, juce::String ("*") + presetEnding))
-        names.add (file.getRelativePathFrom (presetFolder).dropLastCharacters ((int) std::strlen (presetEnding)));
-    names.sortNatural();
-    return names;
-}
-
-// The file is a project's state without the master tuning. It may come from anywhere: whatever it does not say, or says
-// wrongly, stands as in a fresh synth.
-SynthProcessor::Settings SynthProcessor::read (const juce::String& name) const
-{
-    const auto file = fileOf (name);
-    if (name.isEmpty() || ! file.isAChildOf (presetFolder) || file.getSize() > 1000000)
-        return {};
-    const auto xml = juce::parseXML (file);
-    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
-        return {};
-    Settings all;
-    for (auto [q, start] : programs[0])
-    {
-        auto* p = static_cast<juce::RangedAudioParameter*> (q);
-        const auto* said = xml->getChildByAttribute ("id", p->paramID);
-        const auto value = said != nullptr ? (float) said->getDoubleAttribute ("value", NAN) : NAN;
-        const auto& range = p->getNormalisableRange();
-        all.push_back ({ q, std::isfinite (value) ? p->convertTo0to1 (juce::jlimit (range.start, range.end, value)) : q->getDefaultValue() });
-    }
-    return all;
-}
-
-bool SynthProcessor::loadPreset (const juce::String& name)
-{
-    auto settings = read (name);
-    for (auto [q, value] : settings)
-        q->setValueNotifyingHost (value);
-    if (settings.empty())
-        return false;
-    nowOwn (name, std::move (settings));
-    return true;
-}
-
-bool SynthProcessor::savePreset (const juce::File& file)
-{
-    auto xml = apvts.copyState().createXml();
-    if (xml == nullptr)
-        return false;
-    if (auto* tune = xml->getChildByAttribute ("id", "tune"))
-        xml->removeChildElement (tune, true);
-    if (! file.getParentDirectory().createDirectory() || ! xml->writeTo (file))
-        return false;
-    if (file.isAChildOf (presetFolder))
-    {
-        const auto name = file.getRelativePathFrom (presetFolder).dropLastCharacters ((int) std::strlen (presetEnding));
-        nowOwn (name, read (name));
-    }
-    return true;
-}
-
 void SynthProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     if (auto xml = apvts.copyState().createXml())
     {
-        xml->setAttribute ("preset", presets[program].name);   // by name: a later release may have others between
-        const juce::ScopedLock lock (ownLock);
-        if (ownName.isNotEmpty())
-            xml->setAttribute ("ownPreset", ownName);
+        putInto (*xml);
         copyXmlToBinary (*xml, dest);
     }
 }
@@ -452,16 +369,7 @@ void SynthProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
-        const auto name = xml->getStringAttribute ("preset");
-        int found = 0;
-        for (int i = 0; i < getNumPrograms(); ++i)
-            if (name == presets[i].name)
-                found = i;
-        program = found;
-        const auto own = xml->getStringAttribute ("ownPreset");
-        nowOwn (own, read (own));
-        xml->removeAttribute ("preset");
-        xml->removeAttribute ("ownPreset");
+        takeFrom (*xml);
         apvts.replaceState (juce::ValueTree::fromXml (*xml));
     }
 }

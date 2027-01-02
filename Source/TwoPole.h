@@ -4,8 +4,11 @@
 #include "Circuit.h"
 #include "Noise.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <complex>
+#include <cstdint>
+#include <utility>
 
 namespace antiphase
 {
@@ -31,6 +34,75 @@ inline constexpr double highestLow = 38.0e3, highestHigh = 25.0e3;   // DERIVED 
 inline constexpr double tuning = 1.1111;                    // DERIVED  the factory tunes it by its pitch with PEAK right up, where its diodes make it sing this much under its corner
 inline constexpr double sourceVolts = 1.0;                  // DERIVED  one oscillator's saw at the mixer, its peak
 inline constexpr double hiss = 87.0e-9;                     // DERIVED  volts per root hertz: the resistors at the first cell, as seen from the input
+
+// A curve over x >= 0 as cubic pieces that meet in value and slope. Doubling x + offset doubles a piece's length, so the number's own
+// exponent and the first bits behind it say which piece it is.
+template <int logBins, int start, int octaves> struct Grid
+{
+    struct Piece { double a, b, c, d; };
+    static constexpr int bins = 1 << logBins, shift = 52 - logBins;
+    static constexpr double offset = 1.0 / (1 << -start), most = offset * ((1 << octaves) - 1);
+    static constexpr int64_t first = (int64_t) (1023 + start) * bins;
+    Piece data[bins * octaves];
+
+    // `curve (x, from)`: value and slope at x, for the piece that begins at `from`.
+    void build (auto curve)
+    {
+        for (int i = 0; i < bins * octaves; ++i)
+        {
+            const double h = std::ldexp (offset / bins, i / bins), x = h * (bins + i % bins) - offset;
+            const auto [y, m] = curve (x, x);
+            const auto [z, n] = curve (x + h, x);
+            const double mean = (z - y) / h;
+            data[i] = { y, m, (3.0 * mean - 2.0 * m - n) / h, (m + n - 2.0 * mean) / (h * h) };
+        }
+    }
+
+    double operator() (double x, double& slope) const
+    {
+        const double t = x + offset, at = t < most ? t : most;   // what is not a number too must land inside
+        const auto bits = std::bit_cast<int64_t> (at) >> shift;
+        const double u = at - std::bit_cast<double> (bits << shift);
+        const Piece& p = data[bits - first];
+        slope = p.b + u * (2.0 * p.c + u * (3.0 * p.d));
+        return p.a + u * (p.b + u * (p.c + u * p.d));
+    }
+};
+
+// The filters' two bent things, worked out once.
+struct Curves
+{
+    static constexpr double shift = 17.0;   // below t = -17 a follower gives less than 1.1 nV; and t = 30, where its series begins, falls between two pieces
+    Grid<6, -3, 10> diodes;                 // volts across them, over the volts at the amplifier's input, with the trimmer at `trim`
+    Grid<6, 0, 14> follower;                // w of w + log (w) = t, over t + shift
+
+    Curves()
+    {
+        diodes.build ([] (double x, double)
+        {
+            double lo = 0.0, hi = 4.0;
+            for (int i = 0; i < 55; ++i)
+            {
+                const double d = 0.5 * (lo + hi);
+                (d / back + 2.0 * diodeAmps * std::sinh (d / threeDiodes) < x / (foot + trim) ? lo : hi) = d;
+            }
+            const double d = x > 0.0 ? 0.5 * (lo + hi) : 0.0;
+            return std::pair { d, 1.0 / ((foot + trim) * (1.0 / back + 2.0 * diodeAmps / threeDiodes * std::cosh (d / threeDiodes))) };
+        });
+        follower.build ([] (double x, double from)
+        {
+            const double t = x - shift, l = std::log (std::max (t, 1.0));
+            double w = t > 1.0 ? t : std::exp (t);
+            if (from >= shift + 30.0)   // the same series as below, or the two would be microvolts apart
+                w = t - l + l / t * (1.0 + 0.5 * (l - 2.0) / t);
+            else
+                for (int i = 0; i < 10; ++i)
+                    w *= (1.0 + t - std::log (w)) / (1.0 + w);
+            return std::pair { w, w / (1.0 + w) };
+        });
+    }
+};
+inline const Curves& curves() { static const Curves all; return all; }   // the first one to ask makes them: before there is any sound
 }
 
 // In volts, everything measured from where it rests.
@@ -45,6 +117,7 @@ struct TwoPole
     explicit TwoPole (bool isHigh = false) : high (isHigh) {}
 
     double trimOhms = twopole::trim;
+    bool solved = false;   // both curves worked out anew at every step, not looked up, and to the last digit: what the tests hold the tables against
 
     void prepare (double sampleRate)
     {
@@ -93,8 +166,9 @@ struct TwoPole
 
         const double first = (high ? 0.0 : in) + noiseVolts * noise(), under = high ? in : 0.0;
         const double* pull = high ? highPull : lowPull;
-        const Follower lead (supply / pull[0], 1.0 / pull[0] + 2.0 / (into + shunt), 0.0);
-        const Follower second (supply / pull[1], 1.0 / pull[1] + 1.0 / (into + shunt) + 1.0 / load, outCap / load);
+        const auto* table = solved ? nullptr : &curve->follower;
+        const Follower lead (supply / pull[0], 1.0 / pull[0] + 2.0 / (into + shunt), 0.0, table);
+        const Follower second (supply / pull[1], 1.0 / pull[1] + 1.0 / (into + shunt) + 1.0 / load, outCap / load, table);
         const double k1 = (high ? cell : cellLow) / twoVt, k2 = cell / twoVt;
         const double ca = v[0] + term[0], cb = v[1] + term[1];
 
@@ -120,7 +194,7 @@ struct TwoPole
             b -= part * db;
             fed -= share * perVolt * perB * part * db;
             outB -= perB * part * db;
-            if (most < 1.0e-4)   // what is left is this step's square
+            if (most < (solved ? 1.0e-11 : 1.0e-4))   // what is left is this step's square
                 break;
         }
         beforeA = A;
@@ -168,12 +242,17 @@ private:
     // `rest`: its amperes with nothing to do; `siemens`: all that hangs on it; `held`: amperes that flow in from outside.
     struct Follower
     {
-        Follower (double rest, double siemens, double held)
-            : low ((held - rest) / siemens), offset (std::log (rest / (siemens * vt)) - low / vt) {}
+        Follower (double rest, double siemens, double held, const decltype (twopole::Curves::follower)* t = nullptr)
+            : low ((held - rest) / siemens), offset (std::log (rest / (siemens * vt)) - low / vt), table (t) {}
 
         double operator() (double x, double& slope) const
         {
             // y - low = vt * w with w + log (w) = x / vt + offset
+            if (table != nullptr)
+            {
+                const double at = x / vt + offset + twopole::Curves::shift;
+                return low + vt * (*table) (at > 0.0 ? at : 0.0, slope);
+            }
             const double t = std::max (x / vt + offset, -40.0);
             double w = 0.0;
             if (t > 30.0)   // nearly always: the series is good to a microvolt
@@ -193,6 +272,7 @@ private:
 
         static constexpr double vt = 0.5 * twopole::twoVt;
         const double low, offset;
+        const decltype (twopole::Curves::follower)* table;
     };
 
     // What a follower lets through of a small signal.
@@ -231,6 +311,12 @@ private:
     double amplifier (double x, double& perVolt)
     {
         using namespace twopole;
+        if (! solved && ! (std::abs (trimOhms - trim) > 0.0))
+        {
+            const double d = curve->diodes (std::abs (x), perVolt);
+            perVolt += 1.0;
+            return x + std::copysign (d, x);
+        }
         const double below = foot + trimOhms, amps = x / below;
         // Newton from the last answer. From above it comes down without passing the answer, and from below it lands above;
         // a long step starts from the lower of the two bounds that 10 k alone and the diodes alone would give.
@@ -245,7 +331,7 @@ private:
                 d = std::min (straight, threeDiodes * std::asinh (0.5 * i / diodeAmps));
             else
                 d -= by;
-            if (std::abs (by) < 1.0e-4)   // what is left is this step's square, as below
+            if (std::abs (by) < (solved ? 1.0e-13 : 1.0e-4))   // what is left is this step's square, as below
                 break;
         }
         last = d;
@@ -253,6 +339,7 @@ private:
         return x + sign * d;
     }
 
+    const twopole::Curves* curve = &twopole::curves();
     bool high;
     double rate = 384000.0, smoothing = 1.0, noiseVolts = 0.0;
     double v[2] {}, term[2] {}, A = 0.0, B = 0.0, beforeA = 0.0, beforeB = 0.0, last = 0.0, outCap = 0.0;   // the capacitors, each one's half step from the last sample, the followers' inputs now and a sample earlier

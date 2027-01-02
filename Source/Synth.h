@@ -30,7 +30,7 @@ struct SynthParams
     // Model 3 is another instrument (Mono.h) with a panel of its own. It takes the bend range, tune, wheel and volume
     // from above, and these. Its mixer switches are off where the level knob is right down.
     int oscRange[3] = { 3, 3, 3 };      // 0: LO, then 32', 16', 8', 4', 2'
-    int oscWave[3] = { 2, 2, 2 };       // triangle, triangle-saw (the third: a rising ramp), saw, square, wide, narrow pulse
+    int oscWave[3] = { 2, 2, 2 };       // triangle, triangle-saw (the third: a rising ramp), saw, square, wide, narrow pulse, round saw
     double osc2Tune = 0.0, osc3Tune = 0.0;   // semitones, +-7.5; the third's go further when it is off the keyboard
     double osc1Level = 0.7, osc2Level = 0.0, osc3Level = 0.0, monoNoise = 0.0, feedback = 0.0;
     bool pink = false, osc3Control = true, oscMod = false, filterMod = false;
@@ -63,6 +63,16 @@ struct SynthParams
     double lfoShape = 0.5;                     // falling, even, rising
     double pitchDelay = 0.0, pitchAttack = 0.0, pitchRelease = 0.0, pitchEnv = 0.0;   // an envelope for the pitch alone
     double hold = 0.0;                         // how long the other one takes a key that is up for one that is down
+
+    // Model 6 (Gated.h) has a folding oscillator, one that modulates it, and a gate. From above it takes the four envelope sliders,
+    // the glide, the bend, osc1Feet, osc2Fine, and for its gate the cutoff knobs: how far it stands open, what the envelope
+    // and the keys add, and in place of the resonance how long it takes to close. These are its own.
+    int foldWave = 0, modWave = 0;             // shaped, sine, square; triangle, square, saw
+    double timbre = 0.3, symmetry = 0.5, order = 0.5, timbreEnv = 0.0;
+    double modPitch = 0.0, index = 0.0;        // semitones, +-48, from the key or from A4
+    bool modLow = false, modKeys = true, lock = false;
+    bool indexPitch = false, indexTimbre = true, indexLevel = false;
+    bool lowpassOnly = true;                   // the gate gets darker only, and the envelope turns the loudness
 };
 
 // What the instrument's own circuits need beyond Circuit.h. The figures are from the three
@@ -122,6 +132,26 @@ inline constexpr Older older[2] = {
     { 248.0, 0.5, 15.6, 24, 10.4, 11.5, 3.0, 150.0, 0.967, 14.0, 0.122, 100.0e3, 39.0e3, 3.3e3, { 0.408, 0.686, 8.14 }, 0.13 },
     { 248.0, 0.3, 13.54, 60, 11.0, 11.8, 3.3, 280.0, 0.950, 12.6, 0.1, 50.0e3, 18.0e3, 1.8e3, { 0.5, 0.83, 9.75 }, 0.102 },
 };
+
+// Which voice gets a key, where they take turns: the one that had it last; else the next that is free; with all of them sounding the one
+// struck longest ago.
+template <class Voice, size_t count> int dealt (Voice (&voice)[count], int& turn, int& clock, int note)
+{
+    const int voices = (int) count;
+    int best = -1;
+    for (int i = 0; i < voices && best < 0; ++i)
+        if (voice[i].note == note)
+            best = i;
+    for (int i = 1; i <= voices && best < 0; ++i)
+        if (! voice[(turn + i) % voices].gate)
+            best = (turn + i) % voices;
+    if (best < 0)
+        best = (int) (std::min_element (std::begin (voice), std::end (voice), [] (const Voice& a, const Voice& b) { return a.pressed < b.pressed; }) - voice);
+    turn = best;
+    voice[best].note = note;
+    voice[best].pressed = clock++;
+    return best;
+}
 
 // Six voices round one control processor, one high-pass switch, one level control and one chorus. In volts, at a rate
 // of 176.4 kHz or more.
@@ -321,6 +351,17 @@ struct Synth
     double chorusDelay (int line) const { return chorus.delaySeconds (line); }
     double lfo() const { return (negative ? -lfoStep : lfoStep) / 8191.0; }
 
+    // Passes from nothing to full for an attack slider, and what a level loses per pass for a decay or release slider.
+    // The firmware looks both up; these curves are fitted to where its tables lead (worst: 9 % of a time, 17 % of a loss).
+    static double attackPasses (double x) { const double s = 127.0 * x; return s < 1.0 ? 1.0 : std::max (1.0, 1.832 * s + 555.0 * std::pow (x, 4.755)); }
+    static double keeps (double x)
+    {
+        const double s = 127.0 * x;
+        return 1.0 - (s < 16.0 ? 0.811 * std::exp (-14.56 * x - 101.0 * std::pow (x, 2.33))
+                    : s < 43.5 ? 0.347 * std::pow (0.385 - x, 1.265) + 0.0011
+                               : 0.0114 * std::pow (1.0 - x, 1.381) + 0.00019);
+    }
+
 private:
     static constexpr double pi = 3.14159265358979323846, top = 16383.0;
 
@@ -436,17 +477,6 @@ private:
         const double out = v.pending + early;
         v.pending = node (to, v.high, v.subOn, hiss) + late;
         return out;
-    }
-
-    // Passes from nothing to full for an attack slider, and what a level loses per pass for a decay or release slider.
-    // The firmware looks both up; these curves are fitted to where its tables lead (worst: 9 % of a time, 17 % of a loss).
-    static double attackPasses (double x) { const double s = 127.0 * x; return s < 1.0 ? 1.0 : std::max (1.0, 1.832 * s + 555.0 * std::pow (x, 4.755)); }
-    static double keeps (double x)
-    {
-        const double s = 127.0 * x;
-        return 1.0 - (s < 16.0 ? 0.811 * std::exp (-14.56 * x - 101.0 * std::pow (x, 2.33))
-                    : s < 43.5 ? 0.347 * std::pow (0.385 - x, 1.265) + 0.0011
-                               : 0.0114 * std::pow (1.0 - x, 1.381) + 0.00019);
     }
 
     // One pass of the control processor. Its numbers are whole; what it drops when it multiplies is 1.4 on average,

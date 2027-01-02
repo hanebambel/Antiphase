@@ -1,19 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 hanebambel
 #pragma once
-#include <juce_core/juce_core.h>
+#include "PresetBank.h"
 
-// The synth's own presets. `settings` are the panel's controls by their parameter names and as the panel reads them,
-// knobs from 0 to 10; what a preset does not name stands as it does in a fresh synth. The first is that fresh synth.
-// Where a sound comes from stands in docs/presets.md. In the order of the models, which is the menu's.
-struct Preset
-{
-    const char* name;
-    const char* model;
-    int key;                // where it is meant to be played: the tests play it there
-    const char* settings;
-};
-
+// The synth's own presets (PresetBank.h says how they are written): knobs from 0 to 10, as the panel reads them. Where a
+// sound comes from stands in docs/presets.md. In the order of the models, which is the menu's.
 inline const Preset presets[] = {
     { "Init", "Mk 3", 60, "" },
     { "Evening pad", "Mk 1", 60, "sub 7; pitchLfo 0.5; lfoRate 3; cutoff 8; resonance 2; envToCutoff 3; envInverted -; lfoToCutoff 1; attack 7.5; decay 9; sustain 8; release 6; chorus I+II; volume -1.5" },
@@ -34,12 +25,21 @@ inline const Preset presets[] = {
     { "Warehouse bass", "Mk 2", 48, "saw Off; pulse On; sub 2; cutoff 1.5; resonance 1.5; envToCutoff 7; keyToCutoff 4; decay 4.5; sustain 0; release 3; chorus I; volume 2.5" },
     { "Warehouse chords", "Mk 2", 60, "saw Off; pulse On; pwm 4; pwmSource LFO; lfoRate 2; sub 4; cutoff 4.5; resonance 1; envToCutoff 1; keyToCutoff 5; attack 5; decay 5; sustain 8; release 5; chorus I; volume -4.5" },
     { "Rain sequence", "Mk 2", 62, "pulse On; pwm 5; sub 2; hpf Low; cutoff 3.5; resonance 1.5; envToCutoff 4; keyToCutoff 6; decay 4.5; sustain 0.5; release 6; chorus I; volume -1.5" },
+    { "Basement bass", "Mk 2", 36, "pulse On; pwm 7.5; pwmSource Env; sub 4.5; cutoff 3.8; resonance 1.5; envToCutoff 6; keyToCutoff 4; decay 4.2; sustain 2.5; release 1; chorus I; volume -4.5" },
+    { "Pipe stab", "Mk 2", 60, "range 4'; saw Off; pulse On; sub 7; cutoff 3.5; resonance 1; envToCutoff 6; keyToCutoff 4; decay 3.5; sustain 1; release 2; gate Gate; chorus I; volume -5" },
     { "Muted sunrise pad", "Mk 3", 60, "pulse On; pwm 4; pwmSource LFO; lfoRate 2; sub 3; cutoff 4; envToCutoff 1; keyToCutoff 3; attack 3; decay 5; sustain 8; release 6; chorus II; volume -4" },
     { "Restless line", "Mk 3", 58, "pulse On; pwm 4; sub 3; lfoRate 2; cutoff 4; resonance 5; envToCutoff 3; lfoToCutoff 3; keyToCutoff 5; bendToCutoff 6; decay 4; sustain 4; release 2; chorus I; volume -0.5" },
     { "Slow-motion brass", "Mk 3", 60, "pulse On; pwm 3; sub 2.5; hpf Low; cutoff 0; envToCutoff 10; attack 5; decay 8; sustain 3; release 5; chorus II; volume -8" },
     { "Wobbling chords", "Mk 3", 60, "sub 6; lfoRate 5; cutoff 5; resonance 1; lfoToCutoff 3; bendToCutoff 5; release 3; chorus II; volume -1.5" },
     { "Night train chords", "Mk 3", 70, "sub 2; noise 2; cutoff 1; envToCutoff 8; keyToCutoff 5; decay 5; sustain 4; release 5; chorus II; volume -2" },
     { "Gated growl bass", "Mk 3", 40, "sub 5; cutoff 2; resonance 3; envToCutoff 6; decay 5; sustain 0; release 4; gate Gate; chorus I" },
+    { "Bouncing ball bass", "Mk 3", 45, "cutoff 2.7; resonance 6.9; envToCutoff 2; attack 1; decay 6; sustain 0; release 1; volume 6.5" },
+    { "Hollow garage bass", "Mk 3", 48, "range 16'; saw Off; pulse On; sub 1.5; cutoff 5; envToCutoff 3.5; decay 4.7; sustain 0; release 1.5; gate Gate; volume 0.5" },
+    { "Velvet stab", "Mk 3", 57, "pulse On; pwm 3; sub 3; cutoff 3.5; resonance 1.5; envToCutoff 5; keyToCutoff 4; decay 3.8; sustain 0; release 3.5; chorus II; volume -4" },
+    { "Ball of wah lead", "Mk 3", 64, "saw Off; pulse On; cutoff 3; resonance 6; envToCutoff 3.5; attack 2; decay 4; sustain 2; release 2; volume 8" },
+    { "Silver curtain", "Mk 3", 67, "pulse On; pwm 5; pwmSource LFO; lfoRate 4; hpf Low; cutoff 6.5; envToCutoff 1; keyToCutoff 5; attack 5; decay 5; sustain 8; release 5.5; chorus II; volume -8.5" },
+    { "Club kick", "Mk 3", 48, "saw Off; sub 10; noise 3; hpf Bass boost; cutoff 1.2; resonance 8.5; envToCutoff 4.5; decay 2.7; sustain 0; release 2.7; volume -4.5" },
+    { "Dry clap snare", "Mk 3", 60, "saw Off; noise 10; hpf Middle; cutoff 5.5; resonance 4; envToCutoff 4; decay 2.4; sustain 0; release 2.4; volume 8.5" },
     { "Funk slide bass", "Mk 4", 48, "osc1Range 32'; osc1Level 10; osc2Range 16'; osc2Level 8; osc2Tune 0.05; monoCutoff -2; emphasis 5.5; contour 5.5; follow Full; filterDecay 3.7; filterSustain 0; loudDecay 4; glide 1.5; volume 8" },
     { "Swooping growl", "Mk 4", 52, "osc1Range 32'; osc1Level 10; osc2Range 32'; osc2Level 10; osc2Tune -0.1; osc3Range 16'; osc3Level 8; feedback 2.5; monoCutoff -2; emphasis 3; contour 4; follow Full; filterAttack 1.9; filterDecay 7.2; filterSustain 5; loudDecay 5; monoRelease On; glide 7.5; volume 2" },
     { "Cold saw riff", "Mk 4", 45, "osc1Range 16'; osc1Level 10; osc2Range 16'; osc2Level 9; osc2Tune 0.1; monoCutoff 0; emphasis 2.5; contour 3.5; follow 1/3; filterDecay 4; filterSustain 4; loudDecay 4; loudSustain 8; monoRelease On; glide 1; volume 3.5" },
@@ -48,6 +48,10 @@ inline const Preset presets[] = {
     { "Slow horn lead", "Mk 4", 67, "osc1Level 10; monoCutoff -3; emphasis 2.5; contour 5; follow 2/3; filterAttack 4; filterDecay 3.2; filterSustain 9; loudAttack 1; loudDecay 4; monoRelease On; glide 2.5; modDepth 0.25; osc3Range LO; osc3Wave Triangle; osc3Control Off; osc3Tune 2; oscMod On; volume 5.5" },
     { "Growling brass", "Mk 4", 48, "osc1Range 4'; osc1Level 10; osc3Range 32'; osc3Tune -1; osc3Wave Triangle; osc3Control Off; filterMod On; modDepth 2; monoCutoff -5; emphasis 2; contour 6.5; follow Full; filterAttack 4; filterDecay 5.1; filterSustain 5; loudAttack 1.7; volume 5" },
     { "Filter drum", "Mk 4", 36, "osc1Level 0; monoNoise 3; monoCutoff -4; emphasis 8.5; contour 4; follow 1/3; filterDecay 1.9; filterSustain 0; loudDecay 3.2; loudSustain 0; monoRelease On; volume 11.5" },
+    { "Foghorn organ bass", "Mk 4", 48, "osc1Range 16'; osc1Wave Triangle; osc1Level 10; osc2Range 8'; osc2Wave Square; osc2Tune 7; osc2Level 6; osc3Range 8'; osc3Wave Triangle; osc3Level 3; monoCutoff 0; contour 3; follow 1/3; filterDecay 2; filterSustain 2; loudDecay 5; loudSustain 0; volume 3" },
+    { "Two-saw bounce", "Mk 4", 48, "osc1Range 16'; osc1Level 10; osc2Range 16'; osc2Level 5; osc2Tune 0.06; monoCutoff -1; emphasis 3.5; contour 4; filterDecay 2; filterSustain 2; loudDecay 3; loudSustain 2.5; volume 10" },
+    { "Dark twin bass", "Mk 4", 41, "osc1Range 16'; osc1Level 9; osc2Range 16'; osc2Level 9; osc2Tune 0.15; monoCutoff 0; emphasis 1.5; follow 1/3; monoRelease On; loudDecay 2; glide 1.5; volume 2" },
+    { "One-key minor", "Mk 4", 57, "osc1Level 7; osc2Tune 3; osc2Level 7; osc3Tune 7; osc3Level 7; monoCutoff -3; emphasis 1; contour 6; follow 1/3; filterAttack 0.5; filterDecay 4; filterSustain 0; loudDecay 5; loudSustain 0; monoRelease On; volume 5" },
 #if __has_include("MorePresets.h")
  #include "MorePresets.h"   // further ones for Mk 4, in the same form
 #endif
@@ -67,6 +71,9 @@ inline const Preset presets[] = {
     { "Stop-start hook", "Mk 5", 67, "osc1Level 8; osc2Pitch 12; osc2Fine 0.5; osc2Saw Off; osc2Pulse On; osc2Width 4; osc2Level 7; cutoff 5.5; resonance 3; envToCutoff 5; keyToCutoff 5; filterDecay 4; filterSustain 1; filterRelease 1; decay 4.5; sustain 5; release 0.5; volume 7.5" },
     { "Echo stab", "Mk 5", 64, "saw Off; pulse On; osc1Width 4; osc1Level 8; osc2Fine 0.5; osc2Level 5; cutoff 5.8; resonance 2; envToCutoff 5; keyToCutoff 5; filterDecay 4.5; filterSustain 0; filterRelease 3; decay 4.5; sustain 2; release 3; volume 9" },
     { "Thick funk bass", "Mk 5", 45, "osc1Pitch -12; osc1Level 9; osc2Pitch -12; osc2Fine 0.4; osc2Pulse On; osc2Level 8; cutoff 5; resonance 4; envToCutoff 5.5; keyToCutoff 5; filterDecay 4.6; filterSustain 1; filterRelease 1; decay 5; sustain 7; release 1; unison On; volume -2.5" },
+    { "Two-storey bass", "Mk 5", 43, "saw Off; pulse On; osc1Pitch -12; osc1Level 9; osc2Level 5; cutoff 5.5; resonance 2; envToCutoff 3; keyToCutoff 5; filterDecay 4; filterSustain 1; filterRelease 1; decay 5; sustain 7; release 1; volume 0.5" },
+    { "Mirror ball bass", "Mk 5", 45, "osc1Pitch -12; osc1Level 8; osc2Pitch -12; osc2Fine 0.5; osc2Saw Off; osc2Pulse On; osc2Width 3; osc2Level 6; cutoff 5.2; resonance 2.5; envToCutoff 4; keyToCutoff 5; filterDecay 4.8; filterSustain 2; filterRelease 1; decay 5.5; sustain 6; release 1; volume 5.5" },
+    { "Old hall pluck", "Mk 5", 59, "osc1Level 8; osc2Saw Off; osc2Pulse On; osc2Fine 1; osc2Level 7; cutoff 4.3; resonance 2.5; envToCutoff 8; keyToCutoff 5; filterDecay 5; filterSustain 0; filterRelease 3; decay 6.2; sustain 0; release 4.5; lfoRate 2; modDepth 3; wheelPitch Off; wheelWidth 2; volume 4.5" },
     { "Wobbling block bass", "Mk 6", 57, "osc1Form Pulse; osc1Feet 32'; osc1Level 10; hpCutoff 3.2; hpResonance 4; cutoff 5; resonance 6.6; lfoToCutoff 8; lfoRate 0.9; release 0.5; glide 1; volume -3" },
     { "Round walking bass", "Mk 6", 48, "osc1Form Triangle; osc1Feet 16'; osc1Level 10; osc2Feet 16'; osc2Level 4; cutoff 4; resonance 1; envToCutoff 3; decay 5; sustain 6; release 1; volume -2.5" },
     { "Driven engine bass", "Mk 6", 53, "osc1Feet 32'; osc1Level 10; osc2Feet 16'; osc2Interval 0.1; osc2Level 10; hpCutoff 1; hpResonance 3; cutoff 4; resonance 5.5; lfoRate 0.1; lfoToCutoff 2; envToCutoff 4; decay 3; sustain 5; release 1; glide 2; volume -5" },
@@ -86,14 +93,15 @@ inline const Preset presets[] = {
     { "Temple gong", "Mk 6", 48, "pulseWidth 5; osc1Feet 32'; osc1Level 0; osc2Form Ring; osc2Feet 4'; osc2Interval 2.5; osc2Level 10; hpCutoff 1; hpResonance 2; cutoff 6.5; resonance 3; envToCutoff 4; decay 7; sustain 0; release 7; volume -0.5" },
     { "Harbour siren", "Mk 6", 72, "osc1Form Triangle; osc1Level 10; osc2Feet 16'; osc2Level 3; pitchEnv 6; pitchAttack 5; pitchRelease 6; hpCutoff 3; hpResonance 2; cutoff 6.5; resonance 2; release 6; volume -2" },
     { "Cliff wind", "Mk 6", 60, "osc1Form Noise; osc1Level 7; hpCutoff 4; hpResonance 6.8; lfoRate 0.05; lfoToHp 1; cutoff 5; resonance 6.9; lfoToCutoff 2; attack 4.5; release 6; volume 1" },
+    { "Oil drum bass", "Mk 6", 55, "osc1Form Pulse; pulseWidth 2; osc1Feet 16'; osc1Level 10; osc2Form Ring; osc2Feet 8'; osc2Interval 6.5; osc2Level 9; hpCutoff 1; hpResonance 2; cutoff 5.2; resonance 5; envToCutoff 5; decay 3.3; sustain 0; release 1; volume -1.5" },
+    { "Cedar block", "Mk 7", 57, "timbre 3.5; symmetry 6; order 7; timbreEnv 2; gateMode Gate; cutoff 1; resonance 6; envToCutoff 10; keyToCutoff 3; decay 1.2; sustain 0; release 1.2; volume 3" },
+    { "Tower bell", "Mk 7", 72, "foldWave Sine; modPitch 18; osc2Fine 1; index 5; indexPitch On; indexTimbre Off; cutoff 3.6; envToCutoff 8; keyToCutoff 6; decay 7; sustain 0; release 6.5; volume -2.5" },
+    { "Cellar bass", "Mk 7", 36, "osc1Feet 16'; timbre 3; symmetry 8.5; order 3.5; timbreEnv 3; cutoff 3.6; envToCutoff 6; keyToCutoff 5; decay 4.5; sustain 3; release 1; volume 2" },
+    { "Tidal pleats", "Mk 7", 55, "timbre 7; symmetry 6; order 4.5; modRange Low; modPitch -48; modKeys Off; index 4; cutoff 5.5; envToCutoff 4; keyToCutoff 5; attack 6.5; release 6; volume 2.5" },
+    { "Dropped sheet", "Mk 7", 55, "timbre 3; order 6; osc2Fine 2.5; modPitch 15; modWave Square; index 6; indexPitch On; indexTimbre Off; indexLevel On; gateMode Gate; cutoff 1; envToCutoff 10; keyToCutoff 3; decay 3.5; sustain 0; release 3.5; volume -7.5" },
+    { "Reed by the window", "Mk 7", 69, "timbre 1.5; symmetry 10; order 8; timbreEnv 1; modRange Low; modPitch 2; modKeys Off; index 0.5; indexPitch On; indexTimbre Off; cutoff 6; keyToCutoff 6; attack 3; release 2; glide 2; volume -2" },
+    { "Locked partials", "Mk 7", 48, "timbre 6; symmetry 4; order 5; modPitch -12; modWave Saw; lock On; osc2Fine 0.5; index 5; cutoff 4.5; envToCutoff 7; keyToCutoff 5; decay 5; sustain 4; release 3; volume 5" },
+    { "Ring of keys", "Mk 7", 60, "foldWave Sine; modPitch 19; osc2Fine 0.2; index 10; indexTimbre Off; indexLevel On; gateMode Gate; cutoff 2; envToCutoff 9; keyToCutoff 5; decay 4; sustain 1; release 4; volume -11" },
+    { "Hardwood bass", "Mk 7", 36, "osc1Feet 16'; timbre 0.8; symmetry 7; order 3; timbreEnv 2.5; modPitch -12; lock On; index 2; indexPitch On; indexTimbre Off; cutoff 4.5; envToCutoff 6; keyToCutoff 4; decay 3.8; sustain 2; release 1; volume 7" },
+    { "Glasshouse stab", "Mk 7", 64, "timbre 4; symmetry 6; order 6; timbreEnv 2; modPitch 12; modWave Saw; index 3; indexPitch On; indexTimbre On; cutoff 3.5; envToCutoff 8; keyToCutoff 5; decay 4.5; sustain 0; release 3.5; volume 5" },
 };
-
-// "id value; id value"
-inline std::vector<std::pair<juce::String, juce::String>> settingsOf (const Preset& preset)
-{
-    std::vector<std::pair<juce::String, juce::String>> all;
-    for (const auto& one : juce::StringArray::fromTokens (preset.settings, ";", ""))
-        if (one.trim().isNotEmpty())
-            all.push_back ({ one.trim().upToFirstOccurrenceOf (" ", false, false), one.trim().fromFirstOccurrenceOf (" ", false, false).trim() });
-    return all;
-}

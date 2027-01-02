@@ -1,0 +1,30 @@
+* Digital delay pedal: small signals through the two filters. Columns: Hz, then dB and degrees of check point 1 and check point 2 against
+* the input buffer's output, and of check point 4 against the converter's output.
+.include dd2_parts.inc
+Vcc vcc 0 9
+Vhalf half 0 4.5
+Vin s 0 DC 0 AC 1
+Xf s e2 cp1 cp2 half vcc front
+* What the compressor is to the filter while anything plays: its input network into a virtual ground. (Left in place it would sit here at
+* the gain it has in silence, too high for its amplifier to hold that ground.)
+C18 cp2 d 10u
+R28 d   0 47k
+C19 d   f 2.7n
+R29 f   0 22k
+Vda da 0 DC 3 AC 1
+Xb da cp4 ex cp5 half vcc back
+.control
+set wr_singlescale
+option numdgt=8
+op
+print @q.xf.q2[ic] @q.xf.q3[ic] @q.xf.q4[ic] @q.xf.q6[ic] @q.xb.q10[ic] @q.xb.q9[ic]
+ac dec 24 10 40k
+let f1 = db(v(cp1)/v(e2))
+let p1 = 180/pi*cph(v(cp1)/v(e2))
+let f2 = db(v(cp2)/v(e2))
+let p2 = 180/pi*cph(v(cp2)/v(e2))
+let f4 = db(v(cp4)/v(da))
+let p4 = 180/pi*cph(v(cp4)/v(da))
+wrdata ref/dd2_small.txt f1 p1 f2 p2 f4 p4
+.endc
+.end

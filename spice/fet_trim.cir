@@ -1,0 +1,36 @@
+* The two trims, done as the factory does them. Bias: a small tone with the side chain off has to fall by 1 dB against the same
+* without the gain cell. Linearity: the least distortion of a 500 Hz tone, over the trimmer's travel.
+.param k4 = 1g
+.param k8 = 1g
+.param k12 = 1g
+.param k20 = 0.05
+.param side = 1g
+.param nofet = 0
+.param att = 1
+.param rel = 1
+.param amp = 0.01095
+.param hz = 2k
+VIN in 0 SIN(0 {amp} {hz})
+.include fet_core.inc
+.control
+set wr_singlescale
+tran 2u 30m 20m 2u
+meas tran with rms v(po2) from=20m to=30m
+alterparam nofet = 1
+reset
+tran 2u 30m 20m 2u
+meas tran without rms v(po2) from=20m to=30m
+let fall = 20*log10(without/tran1.with)
+print fall
+alterparam nofet = 0
+alterparam amp = 0.03464
+alterparam hz = 500
+foreach ohms 1 20 34 50 80
+  alterparam linear = $ohms
+  reset
+  tran 1u 30m 20m 1u
+  linearize v(po2)
+  fourier 500 v(po2)
+end
+.endc
+.end

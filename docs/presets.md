@@ -11,6 +11,8 @@ brightness, pitch, loudness). Take them as starting points.
 **The instrument** made the record's sound: *said by a maker* of the record; *press*: written by magazines, no maker
 found; *disputed*: good sources disagree.
 
+*Another one*: the record was made on an instrument that is not in here, and the preset is a likeness.
+
 **The settings** are *ours*, set to fit what is written about the sound, or go back to a *recreation* somebody published.
 
 A star behind a name in the menu means the panel no longer stands as the preset set it. Choosing the preset again brings
@@ -53,6 +55,8 @@ No well-sourced famous sound of the Juno-6 was found. These four are of the kind
 | Warehouse bass | Mr. Fingers, Can You Feel It: the bass | Disputed: the maker has named the Juno-60 ([Vice](https://www.vice.com/en/article/larry-heard-can-you-feel-it-making-of)) and the Jupiter-6 ([Mixmag](https://mixmag.net/feature/humble-hero-house-pioneer-larry-heard-is-the-house-pioneer-best-left-unsolved)) | After a recreation |
 | Warehouse chords | The same song's chords | Disputed, as above | Ours |
 | Rain sequence | Enya, Storms in Africa: the arpeggio | Said by the maker, read second-hand. Play the pattern from the host | Ours |
+| Basement bass | A type of sound: the round bass of early house records | - | Ours, after a [recipe](https://attackmagazine.com/technique/synth-secrets/make-a-house-bass-with-the-juno-60) for two envelopes; the instrument has one |
+| Pipe stab | A type of sound: a short organ chord. Play minor sevenths | - | Ours, after a [recipe](https://musicradar.com/how-to/rave-chord-stab) |
 
 ## MK 3
 
@@ -64,6 +68,13 @@ No well-sourced famous sound of the Juno-6 was found. These four are of the kind
 | Wobbling chords | Tame Impala, Nangs | Press, "likely". The recreation's saw-shaped, synced LFO does not exist on the instrument | Ours, after a recreation |
 | Night train chords | Underworld, Born Slippy .NUXX | Disputed: perhaps a Waldorf Microwave. Needs an echo of dotted eighths, which **Antiphase**'s delay has | Ours, after a recreation |
 | Gated growl bass | BadBadNotGood, Lavender | Press | Ours, after a recreation |
+| Bouncing ball bass | Daft Punk, Around the World: the bass | Not known | After a [recreation](https://reverbmachine.com/blog/daft-punk-homework-synth-sounds/), nearly as printed |
+| Hollow garage bass | A type of sound: one square wave, for house and garage | - | After the manufacturer's [recipe](https://articles.roland.com/sound-design-creating-juno-basses/) |
+| Velvet stab | In the style of Kerri Chandler's chords: minor sevenths with the seventh at the bottom, moved up and down as they are ([an analysis](https://www.attackmagazine.com/?p=85604)) | No instrument named | Ours |
+| Ball of wah lead | Daft Punk, Around the World: the lead. Needs an echo in eighths, which **Antiphase** has | Not known | After the recreation named above, with less envelope |
+| Silver curtain | Vicky Martin, Not Gonna Do It: the strings | Another one: a JX-8P, press ([Music Technology](https://www.muzines.co.uk/articles/emotional-foundations/2201)) | Ours |
+| Club kick | A type of sound: Todd Terry made "hundreds of kicks, snares" on this instrument ([Roland](https://articles.roland.com/a-few-minutes-with-todd-terry/)). Play the C below middle C | Said by the maker, for no one record | Ours |
+| Dry clap snare | The same | The same | Ours |
 
 ## MK 4
 
@@ -77,6 +88,10 @@ No well-sourced famous sound of the Juno-6 was found. These four are of the kind
 | Slow horn lead | Pink Floyd, Shine On You Crazy Diamond: the lead | Press ([Sound on Sound](https://www.soundonsound.com/techniques/classic-tracks-pink-floyd-shine-you-crazy-diamond)); one source says VCS3 | Ours, after a recreation |
 | Growling brass | A type of sound | - | After Gordon Reid's in [Sound on Sound](https://www.soundonsound.com/techniques/brass-synthesis-minimoog); oscillator louder, growl set in |
 | Filter drum | A drum: the filter's own tone falling | - | Ours |
+| Foghorn organ bass | Robin S, Show Me Love: the bass | Another one: a Korg M1, press | Ours, after [two](https://www.musicradar.com/how-to/classic-house-organ-robin-s-show-me-love) [recreations](https://www.syntorial.com/preset-recipe/robin-s-show-me-love-bass/) |
+| Two-saw bounce | A type of sound: a short house bass | - | After a [recipe](https://www.attackmagazine.com/technique/synth-secrets/synthesizing-bass-for-3-different-genres-with-moog-minitaur/) |
+| Dark twin bass | Reese, Just Want Another Chance: the bass | Another one: a Casio CZ-5000, its maker thinks ([Attack](https://www.attackmagazine.com/features/interview/kevin-saunderson-2/4)) | Ours: two saws that beat slowly |
+| One-key minor | A type of sound: a minor chord on every key, as from a sampler. Echo and reverb help, which **Antiphase** has | - | Ours, after a [recipe](https://www.attackmagazine.com/?p=25275) |
 
 ## MK 5
 
@@ -98,6 +113,9 @@ No well-sourced famous sound of the Juno-6 was found. These four are of the kind
 | Stop-start hook | Freeez, I.O.U.: the hook | Press, from interviews with the makers ([Sound on Sound](https://www.soundonsound.com/node/4929083)) | Ours |
 | Echo stab | Gregory Isaacs, Night Nurse: the stab | Said by the player (Wally Badarou, [lecture](https://www.redbullmusicacademy.com/lectures/wally-badarou-wally-street-journals/)). Needs an echo | Ours |
 | Thick funk bass | D Train, You're the One for Me: the bass | The manufacturer's page says "mostly", for the song ([Sequential](https://sequential.com/hubert-eaves-iii/)) | Ours |
+| Two-storey bass | A type of sound: a square with a saw an octave above | - | Ours, after a [recipe](https://www.attackmagazine.com/?p=61738) in words |
+| Mirror ball bass | Stardust, Music Sounds Better With You: the bass | Another one: a Korg Trident, said by a maker ([MusicRadar](https://musicradar.com/news/how-stardust-made-music-sounds-better-with-you-and-why-it-was-their-only-release)) | Ours |
+| Old hall pluck | A type of sound: the plucked chords of early house records. Echo and reverb help, which **Antiphase** has | - | Ours, after a [recipe](https://www.attackmagazine.com/?p=57157) |
 
 ## MK 6
 
@@ -124,9 +142,27 @@ None of them needs a cord on the instrument either.
 | Temple gong | A type of sound, by the ring modulator | - | Ours |
 | Harbour siren | The pitch envelope, slow | - | Ours |
 | Cliff wind | A type of sound | - | Ours |
+| Oil drum bass | A Guy Called Gerald, Voodoo Ray: the bass | Another one: a Roland SH-101, press ([Music Technology](https://www.muzines.co.uk/articles/voodoo-chile/329)); two of them mixed gave the track a metallic third tone, says the maker ([Sound on Sound](https://www.soundonsound.com/techniques/classic-tracks-guy-called-gerald-voodoo-ray)) | Ours: the ring modulator makes the metal |
+
+## MK 7
+
+All ours, and types of sound but for the last two, which are likenesses of sounds from records made on other instruments.
+
+| Preset | What it is |
+|---|---|
+| Cedar block | A pluck on wood: the gate struck, and darker as it dies away |
+| Tower bell | A bell: the second oscillator an octave and a tritone higher, moves the pitch of a sine |
+| Cellar bass | A bass whose folds open with every note |
+| Tidal pleats | A slow pad: the second oscillator, about three seconds a turn, folds and unfolds it |
+| Dropped sheet | Struck metal: pitch and level at once, by a square wave |
+| Reed by the window | A soft lead with a little vibrato |
+| Locked partials | LOCK: a falling saw an octave below shakes the folds and never drifts against the note |
+| Ring of keys | The level turned right through nought, which is a ring modulator, plucked |
+| Hardwood bass | A likeness of Inner City, Big Fun: the bass. That was a Yamaha DX100, said by its maker ([MusicRadar](https://www.musicradar.com/news/tech/kevin-saunderson-on-the-reese-bass-synths-software-and-a-life-in-techno-586401)) |
+| Glasshouse stab | A likeness of the stab in Landlord, I Like It, which was sampled ([Attack](https://www.attackmagazine.com/?p=136833)). Play minor chords |
 
 ## Loudness
 
-Each preset is set to -20 dB rms in its loudest 0.4 seconds, played where it is meant to be, a chord on MK 1 to 3 and MK 5
+Each preset is set to -20 dB rms in its loudest 0.4 seconds, played where it is meant to be, a chord on MK 1 to 3, MK 5 and MK 7
 and one key on MK 4 and MK 6. A few plucked ones stay up to 5 dB below that, because with six keys down their peaks would pass full scale.
 Init is as loud as it was.

@@ -1,0 +1,45 @@
+* The pedal at rest and for small signals (hm2_core.inc), into 1 M.
+*   ref/hm2_rest.txt   volts: Q1's source, Q6's base and collector, the two transistors' supply, Q7's base and
+*                      collector, the output follower's emitter; siemens through a switch that conducts (Q4, Q10); the
+*                      output follower's transconductance and its base's conductance
+*   ref/hm2_small.txt  INPUT to OUTPUT from 20 Hz to 20 kHz; per line also DIST, L, H and LEVEL
+.param dist = 1
+.param low = 0.5
+.param high = 0.5
+.param level = 1
+.param rload = 1Meg
+.include hm2_core.inc
+Vin in 0 dc 0 ac 1
+.control
+set wr_singlescale
+set wr_vecnames
+op
+let g4 = @j4[gds]
+let g10 = @j10[gds]
+let gm = @q3[gm]
+let gpi = @q3[gpi]
+echo "a b6 c6 s b7 c7 e3 g4 g10 gm gpi" > ref/hm2_rest.txt
+echo "$&v(a) $&v(b6) $&v(c6) $&v(s) $&v(b7) $&v(c7) $&v(e3) $&g4 $&g10 $&gm $&gpi" >> ref/hm2_rest.txt
+shell rm -f ref/hm2_small.txt
+set appendwrite
+foreach case 1:0.5:0.5:1 0:0.5:0.5:1 0:1:0.5:1 0:0.5:1:1 0:0:0:1 0.5:0.8:0.7:0.6 0.8:0.2:0.9:0.3 1:1:1:1
+  set d = `echo $case | cut -d: -f1`
+  set l = `echo $case | cut -d: -f2`
+  set h = `echo $case | cut -d: -f3`
+  set v = `echo $case | cut -d: -f4`
+  alterparam dist = $d
+  alterparam low = $l
+  alterparam high = $h
+  alterparam level = $v
+  reset
+  ac dec 24 20 20k
+  let dist = $d + 0*real(v(out))
+  let low = $l + 0*real(v(out))
+  let high = $h + 0*real(v(out))
+  let level = $v + 0*real(v(out))
+  let re = real(v(out))
+  let im = imag(v(out))
+  wrdata ref/hm2_small.txt dist low high level re im
+end
+.endc
+.end

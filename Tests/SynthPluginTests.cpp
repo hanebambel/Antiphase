@@ -29,6 +29,14 @@ static bool onSix (const juce::AudioProcessorParameter& q)
     return q.getVersionHint() == 4 || shared.count (dynamic_cast<const juce::AudioProcessorParameterWithID&> (q).paramID) > 0;
 }
 
+// And the seventh.
+static bool onSeven (const juce::AudioProcessorParameter& q)
+{
+    static const std::set<juce::String> shared { "model", "bendSemitones", "tune", "volume", "cutoff", "resonance", "envToCutoff", "keyToCutoff",
+                                                 "attack", "decay", "sustain", "release", "glide", "osc1Feet", "osc2Fine" };
+    return q.getVersionHint() == 5 || shared.count (dynamic_cast<const juce::AudioProcessorParameterWithID&> (q).paramID) > 0;
+}
+
 static void set (SynthProcessor& p, const char* id, float value)
 {
     auto* q = p.apvts.getParameter (id);
@@ -201,9 +209,9 @@ static void testState()
     for (auto [id, value] : { std::pair { "model", 2.0f }, { "cutoff", 0.25f }, { "range", 2.0f }, { "chorus", 3.0f }, { "volume", -6.0f } })
         CHECK (std::abs (now (id) - value) < 1.0e-5f);
     auto fresh = make();
-    for (const char* id : { "monoCutoff", "osc1Level", "osc3Control", "loudSustain", "osc1Width", "osc2Saw", "unison", "hpCutoff", "osc1Form", "lfoShape" })
+    for (const char* id : { "monoCutoff", "osc1Level", "osc3Control", "loudSustain", "osc1Width", "osc2Saw", "unison", "hpCutoff", "osc1Form", "lfoShape", "timbre", "index", "lock" })
         CHECK (std::abs (now (id) - fresh->apvts.getRawParameterValue (id)->load()) < 1.0e-6f);
-    // The model switch is stored by position, not by share of its way: the fourth of four is the fourth of six.
+    // The model switch is stored by position, not by share of its way: the fourth of four is the fourth of seven.
     old.getChildByAttribute ("id", "model")->setAttribute ("value", 3.0);
     juce::AudioProcessor::copyXmlToBinary (old, block);
     q->setStateInformation (block.getData(), (int) block.getSize());
@@ -212,13 +220,14 @@ static void testState()
     int newest = 0;
     for (int i = 0; i < p->getParameters().size(); ++i)
     {
-        CHECK (p->getParameters()[i]->getVersionHint() == (i < 30 ? 1 : i < 61 ? 2 : i < 84 ? 3 : 4));
+        CHECK (p->getParameters()[i]->getVersionHint() == (i < 30 ? 1 : i < 61 ? 2 : i < 84 ? 3 : i < 100 ? 4 : 5));
         CHECK (p->getParameters()[i]->getVersionHint() >= newest);
         newest = p->getParameters()[i]->getVersionHint();
     }
     CHECK (dynamic_cast<juce::AudioProcessorParameterWithID*> (p->getParameters()[29])->paramID == "volume");
     CHECK (dynamic_cast<juce::AudioProcessorParameterWithID*> (p->getParameters()[60])->paramID == "monoRelease");
     CHECK (dynamic_cast<juce::AudioProcessorParameterWithID*> (p->getParameters()[83])->paramID == "unison");
+    CHECK (dynamic_cast<juce::AudioProcessorParameterWithID*> (p->getParameters()[99])->paramID == "osc2Feet");
 }
 
 static void testMono()
@@ -249,7 +258,7 @@ static void testMono()
     // A key held while the switch goes from model to model sounds on each.
     auto q = make();
     play (*q, 0.1, { { 0, Midi::noteOn (1, 57, 1.0f) } });
-    for (float model : { 3.0f, 0.0f, 4.0f, 5.0f, 3.0f, 5.0f, 4.0f, 2.0f })
+    for (float model : { 3.0f, 0.0f, 4.0f, 6.0f, 5.0f, 3.0f, 6.0f, 5.0f, 4.0f, 2.0f, 6.0f })
     {
         set (*q, "model", model);
         CHECK (play (*q, 0.2).getMagnitude (0, 4800, 4800) > 0.03f);
@@ -332,14 +341,64 @@ static void testSix()
     CHECK (std::abs (alone - 500.0) < 5.0);
 }
 
+static void testSeven()
+{
+    // The seventh model: six keys at once, the bend, the wheel as INDEX, a strike that dies away by itself, and the lock.
+    auto p = make();
+    set (*p, "model", 6.0f);
+    set (*p, "cutoff", 1.0f);
+    set (*p, "foldWave", 1.0f);
+    play (*p, 0.3, { { 0, Midi::noteOn (1, 69, 0.2f) } });
+    CHECK (std::abs (1200.0 * std::log2 (pitch (play (*p, 0.5), 48000.0, 0) / 440.0)) < 3.0);
+    const float one = play (*p, 0.3).getRMSLevel (0, 0, 14400);
+    std::vector<std::pair<int, Midi>> more;
+    for (int note : { 43, 48, 52, 61, 65 }) more.push_back ({ 0, Midi::noteOn (1, note, 1.0f) });
+    play (*p, 0.1, more);
+    const float six = play (*p, 1.0).getRMSLevel (0, 0, 48000);
+    std::cout << "six keys against one: " << juce::Decibels::gainToDecibels (six / one) << " dB\n";
+    CHECK (std::abs (juce::Decibels::gainToDecibels (six / one) - 7.8f) < 1.5f);
+    play (*p, 1.0, { { 0, Midi::allNotesOff (1) } });
+    CHECK (play (*p, 0.2).getMagnitude (0, 0, 9600) < 1.0e-3f);
+
+    set (*p, "bendSemitones", 7.0f);
+    play (*p, 0.3, { { 0, Midi::pitchWheel (1, 16383) }, { 1, Midi::noteOn (1, 57, 1.0f) } });
+    CHECK (std::abs (1200.0 * std::log2 (pitch (play (*p, 0.5), 48000.0, 0) / 220.0) - 700.0) < 3.0);
+
+    // A struck gate closes under a held key.
+    auto q = make();
+    for (auto [name, value] : { std::pair { "model", 6.0f }, { "gateMode", 0.0f }, { "cutoff", 0.0f }, { "envToCutoff", 1.0f }, { "decay", 0.2f }, { "sustain", 0.0f } })
+        set (*q, name, value);
+    play (*q, 0.1);
+    const auto struck = play (*q, 2.0, { { 0, Midi::noteOn (1, 57, 1.0f) } });
+    CHECK (struck.getMagnitude (0, 0, 9600) > 0.05f && struck.getMagnitude (0, 86400, 9600) < 1.0e-3f);
+
+    // Locked to a unison it repeats with every period of the first; free, a quarter of a semitone off, it does not.
+    for (float lock : { 0.0f, 1.0f })
+    {
+        auto r = make();
+        for (auto [name, value] : { std::pair { "model", 6.0f }, { "cutoff", 1.0f }, { "osc2Fine", 0.25f }, { "index", 0.7f }, { "lock", lock } })
+            set (*r, name, value);
+        play (*r, 0.5, { { 0, Midi::noteOn (1, 57, 1.0f) } });
+        const auto x = play (*r, 1.0);
+        double off = 0.0, all = 0.0;
+        const int later = (int) std::lround (34.0 * 48000.0 / (220.0 * std::exp2 (0.3 / 1200.0)));   // half a beat of the two; the first voice is that much sharp
+        for (int i = 0; i < 24000; ++i)
+            off += std::pow (x.getSample (0, i) - x.getSample (0, i + later), 2.0), all += std::pow (x.getSample (0, i), 2.0);
+        std::cout << (lock > 0.0f ? "locked" : "free") << ", 34 periods later: " << 10.0 * std::log10 (off / all) << " dB of a difference\n";
+        CHECK (lock > 0.0f ? off < 0.03 * all : off > 0.1 * all);
+    }
+}
+
 static void testSwitch()
 {
-    // Every parameter reaches the sound on at least one of the six.
-    for (auto* moved : make()->getParameters())
+    // Every parameter reaches the sound on at least one of the seven.
+    const auto any = make();   // outlives the loop over its list
+    CHECK (any->getParameters().size() > 60);
+    for (auto* moved : any->getParameters())
     {
         const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (moved)->paramID;
         double most = 0.0;
-        for (float model : { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f })
+        for (float model : { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f })
         {
             juce::AudioBuffer<float> out[2];
             for (int run = 0; run < 2; ++run)
@@ -351,27 +410,59 @@ static void testSwitch()
                                             { "osc1Level", 0.6f }, { "osc2Level", 0.5f }, { "osc3Level", 0.5f }, { "monoNoise", 0.3f }, { "feedback", 0.4f }, { "monoCutoff", 1.0f }, { "contour", 0.3f }, { "emphasis", 0.3f },
                                             { "modDepth", 0.5f }, { "modMix", 0.4f }, { "oscMod", 1.0f }, { "filterMod", 1.0f }, { "glide", 0.3f }, { "filterSustain", 0.5f }, { "loudSustain", 0.5f },
                                             { "osc2Pulse", 1.0f }, { "polyEnv", 0.4f }, { "polyOsc", 0.4f }, { "polyPitch", 1.0f }, { "polyWidth", 1.0f }, { "polyFilter", 1.0f }, { "wheelWidth", 3.0f },
-                                            { "osc2Form", 3.0f }, { "pulseWidth", 0.3f }, { "hpCutoff", 0.3f }, { "hpResonance", 0.3f }, { "lfoToHp", 0.3f }, { "envToHp", 0.3f }, { "pitchEnv", 0.4f }, { "pitchRelease", 0.2f }, { "release", 0.3f } })
+                                            { "osc2Form", 3.0f }, { "pulseWidth", 0.3f }, { "hpCutoff", 0.3f }, { "hpResonance", 0.3f }, { "lfoToHp", 0.3f }, { "envToHp", 0.3f }, { "pitchEnv", 0.4f }, { "pitchRelease", 0.2f }, { "release", 0.3f },
+                                            { "index", 0.6f }, { "indexPitch", 1.0f }, { "indexLevel", 1.0f }, { "timbreEnv", 0.3f }, { "modPitch", 5.0f } })
                     set (*p, name, value);
                 auto* q = p->apvts.getParameter (id);
-                if (run == 1) q->setValueNotifyingHost (q->getValue() < 0.5f ? q->getValue() + 0.4f : q->getValue() - 0.4f);
+                const float step = q->getNumSteps() == 2 ? 1.0f : 0.4f;   // a switch goes all the way, or it falls back
+                if (run == 1) q->setValueNotifyingHost (q->getValue() < 0.5f ? q->getValue() + step : q->getValue() - step);
                 out[run] = play (*p, 0.3, { { 0, Midi::pitchWheel (1, 12000) }, { 10, Midi::noteOn (1, 57, 1.0f) }, { 7000, Midi::noteOff (1, 57) } });
             }
             for (int i = 0; i < out[0].getNumSamples(); ++i)
                 most = std::max (most, (double) std::abs (out[0].getSample (0, i) - out[1].getSample (0, i)));
+            if (most >= 1.0e-3)
+                break;
         }
         if (most < 1.0e-3) { ++failures; std::cout << "FAIL does nothing: " << id << "\n"; }
     }
 }
 
+// Each control that MK 7 has does something there, whatever it does elsewhere.
+static void testActs()
+{
+    const auto any = make();
+    for (auto* moved : any->getParameters())
+    {
+        const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (moved)->paramID;
+        if (! onSeven (*moved) || id == "model")
+            continue;
+        juce::AudioBuffer<float> out[2];
+        for (int run = 0; run < 2; ++run)
+        {
+            auto p = make();
+            for (auto [name, value] : { std::pair { "model", 6.0f }, { "cutoff", 0.4f }, { "envToCutoff", 0.8f }, { "keyToCutoff", 0.5f }, { "gateMode", 0.0f }, { "decay", 0.1f }, { "sustain", 0.2f }, { "release", 0.1f }, { "glide", 0.3f },
+                                        { "index", 0.6f }, { "indexPitch", 1.0f }, { "indexLevel", 1.0f }, { "timbreEnv", 0.3f }, { "modPitch", 5.0f } })
+                set (*p, name, value);
+            auto* q = p->apvts.getParameter (id);
+            const float step = q->getNumSteps() == 2 ? 1.0f : 0.4f;
+            if (run == 1) q->setValueNotifyingHost (q->getValue() < 0.5f ? q->getValue() + step : q->getValue() - step);
+            out[run] = play (*p, 0.5, { { 0, Midi::pitchWheel (1, 12000) }, { 10, Midi::noteOn (1, 52, 1.0f) }, { 9000, Midi::noteOn (1, 69, 1.0f) }, { 16000, Midi::noteOff (1, 69) } });
+        }
+        double most = 0.0;
+        for (int i = 0; i < out[0].getNumSamples(); ++i)
+            most = std::max (most, (double) std::abs (out[0].getSample (0, i) - out[1].getSample (0, i)));
+        if (most < 1.0e-3) { ++failures; std::cout << "FAIL does nothing on the seventh: " << id << "\n"; }
+    }
+}
+
 static void testAlike()
 {
-    // Flipping the switch on the settings the plugin opens with changes the character, not the balance: all six start
+    // Flipping the switch on the settings the plugin opens with changes the character, not the balance: all seven start
     // with the high-pass out of the way and are about as loud, low keys included.
     for (int note : { 33, 57 })
     {
-        double loud[6], low[6];
-        for (int model = 0; model < 6; ++model)
+        double loud[7], low[7];
+        for (int model = 0; model < 7; ++model)
         {
             auto p = make();
             set (*p, "model", (float) model);
@@ -387,7 +478,8 @@ static void testAlike()
             }
             low[model] = juce::Decibels::gainToDecibels (std::hypot (re, im) / 9000.0);
         }
-        std::cout << "key " << note << ": " << loud[0] << ", " << loud[1] << ", " << loud[2] << ", " << loud[3] << ", " << loud[4] << ", " << loud[5] << " dB rms, fundamentals " << low[0] << ", " << low[1] << ", " << low[2] << ", " << low[3] << ", " << low[4] << ", " << low[5] << "\n";
+        std::cout << "key " << note << ": " << loud[0] << ", " << loud[1] << ", " << loud[2] << ", " << loud[3] << ", " << loud[4] << ", " << loud[5] << ", " << loud[6] << " dB rms, fundamentals " << low[0] << ", " << low[1] << ", " << low[2] << ", " << low[3] << ", " << low[4] << ", " << low[5] << ", " << low[6] << "\n";
+        CHECK (std::abs (loud[6] - loud[2]) < 1.5);   // a wave of its own kind: as loud, but not the same share of it in the fundamental
         for (int model : { 0, 1, 3, 4, 5 })
         {
             // The sixth one's amplifier lifts what is low, by up to 6 dB under 170 Hz: that is its character.
@@ -464,7 +556,7 @@ static void testPanel()
 {
     auto p = make();
     // Every parameter has its control, on every model it means something on; the rest are switched off.
-    for (int model = 0; model < 6; ++model)
+    for (int model = 0; model < 7; ++model)
     {
         set (*p, "model", (float) model);
         auto e = panel (*p);
@@ -473,7 +565,7 @@ static void testPanel()
             const auto id = dynamic_cast<juce::AudioProcessorParameterWithID*> (q)->paramID;
             const bool there = works (*e, id) || works (*e, id + "0") || works (*e, id + "1");
             const bool shared = id == "model" || id == "bendSemitones" || id == "tune" || id == "volume";
-            const bool meant = shared || (model == 5 ? onSix (*q) : model == 4 ? onFive (*q) : q->getVersionHint() < 3 && (model == 3) == (q->getVersionHint() == 2) && (model != 0 || (id != "level" && id != "hpf")) && (model == 0 || id != "hpfSlide"));
+            const bool meant = shared || (model == 6 ? onSeven (*q) : model == 5 ? onSix (*q) : model == 4 ? onFive (*q) : q->getVersionHint() < 3 && (model == 3) == (q->getVersionHint() == 2) && (model != 0 || (id != "level" && id != "hpf")) && (model == 0 || id != "hpfSlide"));
             if (there != meant) { ++failures; std::cout << "FAIL control for " << id << " on model " << model << "\n"; }
         }
         CHECK (works (*e, "hpfSlide") == (model == 0));              // sliding on the first, a switch on the others
@@ -533,7 +625,7 @@ static void testPresets()
             // It belongs to the instrument the preset is for.
             const bool shared = id == "bendSemitones" || id == "volume";
             const juce::String mark (preset.model);
-            if (q != nullptr && ! shared && (mark == "Mk 6" ? ! onSix (*q) : mark == "Mk 5" ? ! onFive (*q) : q->getVersionHint() != (mark == "Mk 4" ? 2 : 1)))
+            if (q != nullptr && ! shared && (mark == "Mk 7" ? ! onSeven (*q) : mark == "Mk 6" ? ! onSix (*q) : mark == "Mk 5" ? ! onFive (*q) : q->getVersionHint() != (mark == "Mk 4" ? 2 : 1)))
                 { ++failures; std::cout << "FAIL preset " << preset.name << ": " << id << " is not on " << preset.model << "\n"; }
         }
         // Whatever the panel was set to before, it stands as the table says after. The master tuning is the player's.
@@ -628,6 +720,7 @@ static void testOwn()
     const juce::TemporaryFile place { juce::String() };
     const auto folder = place.getFile();
     const auto with = [&] { auto p = make(); p->presetFolder = folder; return p; };
+    CHECK (make()->presetFolder == juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Audio/Presets/Antiphase/Antiphase Synth"));
     const auto now = [] (SynthProcessor& p, const char* id) { return p.apvts.getRawParameterValue (id)->load(); };
     auto p = with();
     CHECK (p->ownPresets().isEmpty() && ! folder.exists());   // nothing is written before something is saved
@@ -691,13 +784,13 @@ static void testOwn()
 
     // What is no preset is refused and changes nothing; what is missing or impossible in one is not taken.
     folder.getChildFile ("Junk.antiphase").replaceWithText ("rubbish");
-    folder.getChildFile ("Odd.antiphase").replaceWithText ("<state><PARAM id=\"cutoff\" value=\"nan\"/><PARAM id=\"volume\" value=\"900\"/><PARAM id=\"nothing\" value=\"1\"/><PARAM id=\"model\" value=\"1\"/></state>");
+    folder.getChildFile ("Odd.antiphase").replaceWithText ("<state><PARAM id=\"cutoff\" value=\"nan\"/><PARAM id=\"level\" value=\"rubbish\"/><PARAM id=\"volume\" value=\"900\"/><PARAM id=\"nothing\" value=\"1\"/><PARAM id=\"model\" value=\"1\"/></state>");
     folder.getSiblingFile (folder.getFileName() + "x.antiphase").replaceWithText ("<state/>");
     for (const auto& name : { juce::String ("Junk"), juce::String ("Not there"), juce::String(), "../" + folder.getFileName() + "x" })
         CHECK (! q->loadPreset (name) && q->presetName() == presets[30].name && q->atProgram());
     folder.getSiblingFile (folder.getFileName() + "x.antiphase").deleteFile();
     CHECK (q->loadPreset ("Odd") && q->atProgram());
-    CHECK (now (*q, "volume") == 12.0f && std::abs (now (*q, "cutoff") - 0.6f) < 1.0e-5f && now (*q, "model") == 1.0f);
+    CHECK (now (*q, "volume") == 12.0f && std::abs (now (*q, "cutoff") - 0.6f) < 1.0e-5f && std::abs (now (*q, "level") - 0.76f) < 1.0e-5f && now (*q, "model") == 1.0f);
     // One that cannot be written says so. One saved elsewhere is written, and is not what the menu shows.
     CHECK (! q->savePreset (folder.getChildFile ("Junk.antiphase/Deeper.antiphase")) && q->presetName() == "Odd");
     const juce::TemporaryFile outside (".antiphase");
@@ -794,10 +887,10 @@ static int render (const juce::File& folder, int first)   // every fourth from t
 
 static void testCost()
 {
-    for (float model : { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f })
+    for (float model : { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f })
     {
         auto p = make();
-        for (auto [name, value] : { std::pair { "model", model }, { "resonance", 1.0f }, { "chorus", 1.0f }, { "pulse", 1.0f }, { "sub", 1.0f }, { "osc2Level", 0.7f }, { "osc3Level", 0.7f }, { "monoNoise", 0.5f }, { "feedback", 0.5f }, { "emphasis", 1.0f }, { "modDepth", 1.0f }, { "oscMod", 1.0f }, { "filterMod", 1.0f }, { "contour", 1.0f }, { "hpResonance", 1.0f }, { "hpCutoff", 0.5f }, { "lfoToHp", 0.5f } })
+        for (auto [name, value] : { std::pair { "model", model }, { "resonance", 1.0f }, { "chorus", 1.0f }, { "pulse", 1.0f }, { "sub", 1.0f }, { "osc2Level", 0.7f }, { "osc3Level", 0.7f }, { "monoNoise", 0.5f }, { "feedback", 0.5f }, { "emphasis", 1.0f }, { "index", 0.7f }, { "indexPitch", 1.0f }, { "indexLevel", 1.0f }, { "lock", 1.0f }, { "timbreEnv", 0.5f }, { "gateMode", 0.0f }, { "modDepth", 1.0f }, { "oscMod", 1.0f }, { "filterMod", 1.0f }, { "contour", 1.0f }, { "hpResonance", 1.0f }, { "hpCutoff", 0.5f }, { "lfoToHp", 0.5f } })
             set (*p, name, value);
         std::vector<std::pair<int, Midi>> chord;
         for (int n = 0; n < 6; ++n) chord.push_back ({ 0, Midi::noteOn (1, 40 + 7 * n, 1.0f) });
@@ -820,7 +913,7 @@ int main (int argc, char** argv)
         return screenshot (argv[2], argc >= 4 ? juce::String (argv[3]).getIntValue() : 0);
     if (argc >= 4 && juce::String (argv[1]) == "--render")
         return render (juce::File (argv[2]), juce::String (argv[3]).getIntValue());
-    const std::pair<const char*, void (*)()> tests[] = { { "timing", testTiming }, { "keys", testKeys }, { "rates", testRates }, { "state", testState }, { "switch", testSwitch }, { "wild", testWild }, { "alike", testAlike }, { "mono", testMono }, { "five", testFive }, { "six", testSix }, { "panel", testPanel }, { "presets", testPresets }, { "own", testOwn }, { "hear1", [] { hearPresets ("Mk 1"); } }, { "hear2", [] { hearPresets ("Mk 2", 0); } }, { "hear2b", [] { hearPresets ("Mk 2", 1); } }, { "hear3", [] { hearPresets ("Mk 3"); } }, { "hear4", [] { hearPresets ("Mk 4", 0); } }, { "hear4b", [] { hearPresets ("Mk 4", 1); } }, { "hear5", [] { hearPresets ("Mk 5", 0); } }, { "hear5b", [] { hearPresets ("Mk 5", 1); } }, { "hear6", [] { hearPresets ("Mk 6", 0); } }, { "hear6b", [] { hearPresets ("Mk 6", 1); } }, { "cost", testCost } };
+    const std::pair<const char*, void (*)()> tests[] = { { "timing", testTiming }, { "keys", testKeys }, { "rates", testRates }, { "state", testState }, { "switch", testSwitch }, { "acts", testActs }, { "wild", testWild }, { "alike", testAlike }, { "mono", testMono }, { "five", testFive }, { "six", testSix }, { "seven", testSeven }, { "panel", testPanel }, { "presets", testPresets }, { "own", testOwn }, { "hear1", [] { hearPresets ("Mk 1"); } }, { "hear2", [] { hearPresets ("Mk 2", 0); } }, { "hear2b", [] { hearPresets ("Mk 2", 1); } }, { "hear3", [] { hearPresets ("Mk 3"); } }, { "hear4", [] { hearPresets ("Mk 4", 0); } }, { "hear4b", [] { hearPresets ("Mk 4", 1); } }, { "hear5", [] { hearPresets ("Mk 5", 0); } }, { "hear5b", [] { hearPresets ("Mk 5", 1); } }, { "hear6", [] { hearPresets ("Mk 6", 0); } }, { "hear6b", [] { hearPresets ("Mk 6", 1); } }, { "hear7", [] { hearPresets ("Mk 7"); } }, { "cost", testCost } };
     int ran = 0;
     for (const auto& [name, test] : tests)
         if (argc < 2 || juce::String (argv[1]) == name)

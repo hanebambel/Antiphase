@@ -254,6 +254,7 @@ struct Semi
 private:
     static constexpr double pi = 3.14159265358979323846;
 
+public:
     // A capacitor that falls at an even rate and is snapped back up; and a comparator on it, whose output takes 27 us to turn.
     struct Oscillator
     {
@@ -310,6 +311,7 @@ private:
         return semi::soft * (x > 30.0 ? x : std::log1p (std::exp (x)));
     }
 
+private:
     // Both oscillators a sample on, and the gate that is high when their comparators differ.
     double gated2()
     {
